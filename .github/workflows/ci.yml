@@ -2,8 +2,14 @@ name: Rust CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   check:
+    if: github.event_name != 'schedule'
     strategy:
       matrix:
         os: [ubuntu-22.04, windows-latest]
@@ -22,6 +28,7 @@ jobs:
         shell: bash
         run: ./target/release/eclipsectl --help
   msrv:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -30,10 +37,14 @@ jobs:
       - run: cargo check --locked --all-targets
   audit:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/audit@v1
   musl:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
