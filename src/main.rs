@@ -1,14 +1,13 @@
 use anyhow::Result;
 use eclipsectl::{
-    cli, config, daemon,
+    agents, cli, config, daemon,
     ipc::{Action, Response},
     operations,
 };
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let raw: Vec<_> = std::env::args_os().collect();
     let json_output = raw.iter().any(|a| a == "--json");
     let matches = match cli::command().try_get_matches_from(raw) {
@@ -32,6 +31,9 @@ async fn main() {
             std::process::exit(2);
         }
     };
+    if cli::selected(&matches).0 == "agent check-hook" {
+        std::process::exit(agents::run_hook());
+    }
     let filter = if matches.get_flag("quiet") {
         "off"
     } else if matches.get_flag("verbose") {
@@ -45,22 +47,16 @@ async fn main() {
         .with_target(false)
         .without_time()
         .init();
-    let response = match execute(&matches).await {
+    let response = match execute(&matches) {
         Ok(response) => response,
         Err(error) => {
             // Config validation/migration diagnostics never include file contents or token values.
-            let mut message = format!("{error:#}");
-            for token in [
-                std::env::var("ECLIPSE_TOKEN").ok(),
-                matches.get_one::<String>("bearer-token").cloned(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                if !token.is_empty() {
-                    message = message.replace(&token, "[REDACTED]");
-                }
-            }
+            let env_token = std::env::var("ECLIPSE_TOKEN").ok();
+            let cli_token = matches.get_one::<String>("bearer-token");
+            let message = config::redact_tokens(
+                &format!("{error:#}"),
+                [env_token.as_deref(), cli_token.map(String::as_str)],
+            );
             Response::error("execution_failed", message)
         }
     };
@@ -78,16 +74,29 @@ async fn main() {
     });
 }
 
+#[tokio::main]
 async fn execute(matches: &clap::ArgMatches) -> Result<Response> {
     let (name, args) = cli::selected(matches);
     match name.as_str() {
         "daemon serve" => {
-            daemon::serve_at(&daemon::runtime_dir()?, Duration::from_secs(300)).await?;
+            let idle = config::daemon_idle_timeout(
+                std::env::var("ECLIPSECTL_DAEMON_IDLE_TIMEOUT")
+                    .ok()
+                    .as_deref(),
+            )?;
+            daemon::serve_at(&daemon::runtime_dir()?, idle).await?;
             Ok(Response::success(json!({"stopped":true})))
         }
         "daemon status" => daemon::status().await,
         "daemon stop" => daemon::stop().await,
         "daemon restart" => daemon::restart().await,
+        "agent install" => {
+            let files = agents::install(
+                args.get_one::<String>("client").expect("required"),
+                args.get_one::<PathBuf>("project-dir").expect("defaulted"),
+            )?;
+            Ok(Response::success(json!({"files":files})))
+        }
         "config migrate" => {
             config::migrate(
                 args.get_one::<PathBuf>("from").expect("required"),
@@ -98,36 +107,21 @@ async fn execute(matches: &clap::ArgMatches) -> Result<Response> {
         _ => {
             let cwd = std::env::current_dir()?;
             let config = config::load(&cli::overrides(matches), &cwd)?;
-            let mut timeout =
+            let doctor_timeout =
                 Duration::from_secs(config.connect_timeout + config.operation_timeout * 2 + 10);
             if name == "doctor" {
-                daemon::request(Action::Doctor { config }, timeout).await
+                daemon::request(Action::Doctor { config }, doctor_timeout).await
             } else {
-                let call = match operations::find(&name)?.call(args, &cwd) {
+                let op = operations::find(&name)?;
+                let call = match op.call(args, &cwd) {
                     Ok(call) => call,
                     Err(error) => {
                         return Ok(Response::error("invalid_arguments", error.to_string()));
                     }
                 };
-                timeout += Duration::from_secs(
-                    operations::find(&name)?
-                        .operation_timeout(&call.arguments, config.operation_timeout)
-                        - config.operation_timeout,
-                );
-                if operations::find(&name)?.wait_for.is_some() {
-                    // Queueing and connecting have separate budgets; polling may override
-                    // operation_timeout. Leave room for bounded session cancellation.
-                    timeout = Duration::from_secs(
-                        config.connect_timeout
-                            + config.operation_timeout
-                            + call
-                                .arguments
-                                .get("timeout")
-                                .and_then(Value::as_u64)
-                                .unwrap_or(config.operation_timeout)
-                            + 10,
-                    );
-                }
+                // Queueing and connecting have separate budgets; leave room for bounded
+                // session cancellation.
+                let timeout = op.client_timeout(&config, &call.arguments);
                 daemon::request(Action::Call { config, call }, timeout).await
             }
         }

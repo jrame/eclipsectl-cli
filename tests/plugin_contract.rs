@@ -1,6 +1,6 @@
 //! Snapshot exported from Java declarations by the plugin's GenerateToolCatalog.java.
 //! Refresh from docs/mcp-tool-contract.json in eclipsectl-mcp-plugin after API changes.
-use eclipsectl::operations::{self, Argument};
+use eclipsectl::operations::{self, ArgKind, Argument};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -23,13 +23,13 @@ struct Param {
 }
 
 fn sample(arg: &Argument) -> Value {
-    match arg.kind.as_str() {
-        "integer" => json!(arg.min.unwrap_or(1)),
-        "boolean" | "flag" => json!(false),
-        "switch" => json!(true),
-        "env" => json!({"EXAMPLE":"value"}),
-        "strings" if matches!(arg.key.as_str(), "path" | "paths") => json!("example"),
-        "strings" => json!(["example"]),
+    match arg.kind {
+        ArgKind::Integer => json!(arg.min.unwrap_or(1)),
+        ArgKind::Boolean | ArgKind::Flag => json!(false),
+        ArgKind::Switch => json!(true),
+        ArgKind::Env => json!({"EXAMPLE":"value"}),
+        ArgKind::Strings if matches!(arg.key.as_str(), "path" | "paths") => json!("example"),
+        ArgKind::Strings => json!(["example"]),
         _ if arg.key == "parameters" => json!("[]"),
         _ => json!(arg.choices.first().map(String::as_str).unwrap_or("example")),
     }
@@ -53,7 +53,7 @@ fn every_wire_argument_matches_the_java_backed_plugin_contract() {
     for op in operations::inventory() {
         let tool = tools
             .iter()
-            .find(|tool| tool.server == op.server && tool.tool == op.tool)
+            .find(|tool| tool.server == op.server.as_str() && tool.tool == op.tool)
             .unwrap_or_else(|| panic!("{} missing from plugin contract", op.command));
         covered.insert((&tool.server, &tool.tool));
         let mut args: Map<String, Value> = op

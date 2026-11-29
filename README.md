@@ -52,7 +52,7 @@ export ECLIPSE_TOKEN='YOUR_TOKEN'
 eclipsectl doctor
 ```
 
-Precedence applies **per field**: CLI options, environment, project TOML, user TOML, defaults. Environment variables: `ECLIPSE_URL`, `ECLIPSE_TOKEN`, `ECLIPSE_CONNECT_TIMEOUT`, `ECLIPSE_OPERATION_TIMEOUT`. Timeouts are seconds, from 1 to 86400. Invalid configuration fails explicitly.
+Precedence applies **per field**: CLI options, environment, project TOML, user TOML, defaults. Environment variables: `ECLIPSE_URL`, `ECLIPSE_TOKEN`, `ECLIPSE_CONNECT_TIMEOUT`, `ECLIPSE_OPERATION_TIMEOUT`. Timeouts are seconds, from 1 to 86400. Invalid configuration fails explicitly. The daemon's idle shutdown delay (default 300 seconds) is set with `ECLIPSECTL_DAEMON_IDLE_TIMEOUT` (seconds, 1 to 86400); it is read when the daemon starts, so restart the daemon after changing it.
 
 The project file is resolved from the current working directory, including on Windows. If `.config/eclipsectl-cli/config.toml` is absent, `.eclipsectl.toml` in that same directory is accepted as a fallback. When both exist, only the nested file is used. Configuration is reread on every command and sent to the daemon; editing the TOML requires no reload command or daemon restart.
 
@@ -80,7 +80,43 @@ eclipsectl debug run 'Main dev' --wait
 eclipsectl daemon status
 ```
 
-All **94 command bindings / 91 distinct MCP tools / 7 endpoints** are listed in [the command inventory](docs/COMMANDS.md). Use `eclipsectl <family> <command> --help` for details. See [CLI_USAGE.md](CLI_USAGE.md), [DAEMON.md](DAEMON.md), and [the real Eclipse smoke test procedure](docs/VALIDATION.md).
+The MCP bindings are listed in [the command inventory](docs/COMMANDS.md). Use `eclipsectl <family> <command> --help` for details. See [CLI_USAGE.md](CLI_USAGE.md), [DAEMON.md](DAEMON.md), and [the real Eclipse smoke test procedure](docs/VALIDATION.md).
+
+## Install the skill and hooks for coding agents
+
+From the project where you want to use Eclipse, choose a client or install for all three.
+
+```sh
+eclipsectl agent install claude
+eclipsectl agent install opencode
+eclipsectl agent install codex
+eclipsectl agent install all
+```
+
+Use `--project-dir <directory>` to install into another existing project. Rerun the
+command after updating `eclipsectl` to refresh the bundled skill and OpenCode V2
+plugin. The installer merges the hook into the Claude Code and OpenAI Codex
+project JSON files and preserves the other entries. It runs locally without Eclipse.
+
+| Client | Skill directory | Hook configuration |
+|---|---|---|
+| Claude Code | `.claude/skills/eclipsectl/` | `.claude/settings.json` |
+| OpenCode V2 | `.opencode/skills/eclipsectl/` | `.opencode/plugins/eclipsectl.js` |
+| OpenAI Codex | `.agents/skills/eclipsectl/` | `.codex/hooks.json` |
+
+Make `eclipsectl` available on the client's `PATH`, then reopen the project and
+approve the hook if prompted. The hooks check supported file reads and common
+shell commands for direct `.env` reads and deletions targeting a root or parent
+path. The local client and its permissions still govern execution.
+
+`eclipsectl agent check-hook` is a heuristic guard against mistakes, not a security
+boundary. It only recognizes direct commands and file reads. It does not detect
+indirect forms such as `cat <.env` (no space), `$(cat .env)`, commands run through an
+interpreter (`python -c`, `sh -c`, `bash -c`), or paths built from variables.
+Do not rely on it to protect secrets; use the client's permission rules and
+filesystem isolation for that.
+
+## Command output
 
 Human output contains Eclipse text. `--json` preserves the complete MCP result, including non-text content and `structuredContent`:
 

@@ -67,10 +67,34 @@ impl Config {
     }
 
     pub fn redact(&self, message: impl AsRef<str>) -> String {
-        match &self.bearer_token {
-            Some(token) if !token.is_empty() => message.as_ref().replace(token, "[REDACTED]"),
-            _ => message.as_ref().to_owned(),
-        }
+        redact_tokens(message.as_ref(), [self.bearer_token.as_deref()])
+    }
+}
+
+/// Replace every nonempty token occurrence with `[REDACTED]`; absent or empty tokens are ignored.
+pub fn redact_tokens<'a>(
+    message: &str,
+    tokens: impl IntoIterator<Item = Option<&'a str>>,
+) -> String {
+    tokens
+        .into_iter()
+        .flatten()
+        .filter(|token| !token.is_empty())
+        .fold(message.to_owned(), |text, token| {
+            text.replace(token, "[REDACTED]")
+        })
+}
+
+/// Seconds of daemon inactivity before shutdown, from `ECLIPSECTL_DAEMON_IDLE_TIMEOUT`.
+pub fn daemon_idle_timeout(value: Option<&str>) -> Result<Duration> {
+    let Some(raw) = value else {
+        return Ok(Duration::from_secs(300));
+    };
+    match raw.trim().parse::<u64>() {
+        Ok(seconds) if (1..=86400).contains(&seconds) => Ok(Duration::from_secs(seconds)),
+        _ => bail!(
+            "ECLIPSECTL_DAEMON_IDLE_TIMEOUT must be an integer number of seconds from 1 to 86400"
+        ),
     }
 }
 
@@ -228,6 +252,42 @@ pub fn migrate(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redact_tokens_masks_all_nonempty_tokens() {
+        assert_eq!(
+            redact_tokens(
+                "a secret1 b secret2 secret1",
+                [Some("secret1"), None, Some(""), Some("secret2")]
+            ),
+            "a [REDACTED] b [REDACTED] [REDACTED]"
+        );
+        assert_eq!(redact_tokens("plain", [Some("")]), "plain");
+        let config = Config {
+            eclipse_url: "http://localhost:8124".into(),
+            bearer_token: Some("tok".into()),
+            connect_timeout: 1,
+            operation_timeout: 1,
+        };
+        assert_eq!(config.redact("x tok y"), "x [REDACTED] y");
+    }
+
+    #[test]
+    fn daemon_idle_timeout_defaults_and_validates() {
+        assert_eq!(daemon_idle_timeout(None).unwrap(), Duration::from_secs(300));
+        assert_eq!(
+            daemon_idle_timeout(Some("1")).unwrap(),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            daemon_idle_timeout(Some("86400")).unwrap(),
+            Duration::from_secs(86400)
+        );
+        for bad in ["0", "86401", "-1", "abc", "", "1.5"] {
+            let error = daemon_idle_timeout(Some(bad)).unwrap_err().to_string();
+            assert!(error.contains("ECLIPSECTL_DAEMON_IDLE_TIMEOUT"), "{bad}");
+        }
+    }
 
     #[test]
     fn project_config_prefers_nested_toml_and_reloads_changes() {

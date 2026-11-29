@@ -18,7 +18,7 @@ eclipsectl daemon serve --verbose
 - Cache fallback: native cache directory plus `eclipsectl-cli/run`.
 - `ECLIPSECTL_RUNTIME_DIR` overrides runtime storage for tests or isolated instances.
 - Startup and lifetime file locks prevent competing launches and protect stale-socket cleanup.
-- Shutdown after five minutes idle, never during an operation. Unix SIGINT/SIGTERM and foreground Windows Ctrl+C request graceful shutdown.
+- Shutdown after 300 seconds idle by default, never during an operation. `ECLIPSECTL_DAEMON_IDLE_TIMEOUT` (seconds, 1 to 86400) overrides it; it is read by the `daemon serve` process at startup, so restart the daemon to apply a change. An invalid value makes `daemon serve` fail with an explicit error. Unix SIGINT/SIGTERM and foreground Windows Ctrl+C request graceful shutdown.
 
 Each request carries its effective connection configuration. Sessions are keyed by endpoint, authentication identity, MCP server and connection timeout; operation timeout applies per request. Changing projects or credentials never silently retains the first caller's configuration.
 

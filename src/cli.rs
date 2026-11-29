@@ -1,6 +1,6 @@
 use crate::{
     config::Settings,
-    operations::{Operation, inventory},
+    operations::{ArgKind, Operation, inventory},
 };
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::PossibleValuesParser};
 
@@ -22,26 +22,26 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
         if !spec.positional {
             arg = arg.long(spec.name.clone());
         }
-        if spec.kind == "switch" {
+        if spec.kind == ArgKind::Switch {
             cmd = cmd.arg(arg.action(ArgAction::SetTrue));
             continue;
         }
         arg = arg.value_parser(clap::builder::StringValueParser::new());
-        if matches!(spec.kind.as_str(), "strings" | "csv" | "env") {
+        if matches!(spec.kind, ArgKind::Strings | ArgKind::Csv | ArgKind::Env) {
             arg = arg.action(ArgAction::Append);
             if spec.positional {
                 arg = arg.num_args(1..);
             }
         }
-        if spec.kind == "flag" {
+        if spec.kind == ArgKind::Flag {
             arg = arg
                 .num_args(0..=1)
                 .require_equals(true)
                 .default_missing_value("true")
                 .value_parser(PossibleValuesParser::new(["true", "false"]));
-        } else if spec.kind == "boolean" {
+        } else if spec.kind == ArgKind::Boolean {
             arg = arg.value_parser(PossibleValuesParser::new(["true", "false"]));
-        } else if spec.kind == "integer" {
+        } else if spec.kind == ArgKind::Integer {
             use clap::builder::TypedValueParser;
             let min = spec.min.unwrap_or(0);
             let max = spec.max.unwrap_or(u64::MAX);
@@ -164,6 +164,26 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("doctor")
                 .about("Check configuration, daemon and Eclipse MCP connectivity"),
+        )
+        .subcommand(
+            Command::new("agent")
+                .about("Set up Eclipse support for coding agents")
+                .subcommand_required(true)
+                .subcommands([
+                    Command::new("install")
+                        .about("Install the Eclipse skill and hooks in a project")
+                        .arg(Arg::new("client").required(true).value_parser(
+                            PossibleValuesParser::new(["claude", "opencode", "codex", "all"]),
+                        ))
+                        .arg(
+                            Arg::new("project-dir")
+                                .long("project-dir")
+                                .default_value(".")
+                                .value_parser(clap::value_parser!(std::path::PathBuf))
+                                .help("Existing project directory (default: current directory)"),
+                        ),
+                    Command::new("check-hook").hide(true),
+                ]),
         )
         .subcommand(
             Command::new("daemon")

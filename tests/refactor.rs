@@ -1,4 +1,7 @@
-use eclipsectl::{cli, operations};
+use eclipsectl::{
+    cli,
+    operations::{self, Server},
+};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -68,7 +71,7 @@ fn refactorings_preserve_positions_paths_and_plugin_wire_types() {
         let call = call(&args).unwrap();
         assert_eq!(call.arguments["offset"], 0);
         let operation = operations::find(&call.operation).unwrap();
-        assert_eq!(operation.server, "eclipse-refactor");
+        assert_eq!(operation.server, Server::EclipseRefactor);
         assert_eq!(operation.tool, tool);
         let mut expected =
             json!({"filePath":r"B:\dev\é space\Example.java","offset":0,"projectName":"example"});

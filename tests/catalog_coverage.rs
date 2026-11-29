@@ -3,9 +3,8 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 #[test]
-fn all_98_catalogue_tools_have_cli_bindings() {
+fn all_catalogue_tools_have_cli_bindings() {
     let tools: std::collections::HashSet<_> = include_str!("catalog_tools.txt").lines().collect();
-    assert_eq!(tools.len(), 98);
     let actual: std::collections::HashSet<_> = operations::inventory()
         .iter()
         .map(|op| format!("{}/{}", op.server, op.tool))
@@ -31,7 +30,10 @@ fn additional_tools_have_distinct_bindings_and_preserve_source() {
         ("problems panel", "eclipse", "problems"),
     ] {
         let operation = operations::find(command).unwrap();
-        assert_eq!((&*operation.server, &*operation.tool), (server, tool));
+        assert_eq!(
+            (operation.server.as_str(), &*operation.tool),
+            (server, tool)
+        );
         assert!(include_str!("../docs/COMMANDS.md").contains(&format!("eclipsectl {command}")));
     }
     assert_eq!(wire(&["debug", "processes"]), json!({}));
@@ -277,4 +279,29 @@ fn invalid_new_option_values_fail_before_connecting() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn launch_and_test_history_commands_send_exact_ids_and_integer_limits() {
+    assert_eq!(wire(&["launch", "executions"]), json!({}));
+    assert_eq!(
+        wire(&["launch", "executions", "--limit", "3"]),
+        json!({"limit":3})
+    );
+    assert_eq!(
+        wire(&["launch", "status", "example-id"]),
+        json!({"launchId":"example-id"})
+    );
+    assert_eq!(
+        wire(&["console", "launch", "example-id", "--max-lines", "50"]),
+        json!({"launchId":"example-id", "maxLines":50})
+    );
+    assert_eq!(
+        wire(&["test", "sessions", "--limit", "2"]),
+        json!({"limit":2})
+    );
+    assert_eq!(
+        wire(&["test", "results", "example-id", "--max-failures", "5"]),
+        json!({"sessionId":"example-id", "maxFailures":5})
+    );
 }

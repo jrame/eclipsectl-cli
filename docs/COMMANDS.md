@@ -1,5 +1,9 @@
 # Command inventory
 
+Use `eclipsectl agent install <claude|opencode|codex|all> [--project-dir <directory>]`
+to install the Eclipse skill and hooks in a project. See the
+[installation guide](../README.md#install-the-skill-and-hooks-for-coding-agents).
+
 Generated help and this inventory use the same registry in `src/operations.json`. All commands accept `--json`, `--verbose`, `--quiet` and connection overrides. Repeat options marked `...`; boolean options take `true` or `false` unless marked as flags.
 
 `problems list` and `build errors` accept case-insensitive severities (`error`, `warning`, `all`, or uppercase). Their `--max` values are sent as JSON integers (0..2147483647); zero uses the plugin default of 50. `problems list` defaults to `--severity ERROR --max 10`, while `build errors` leaves defaults to the plugin (ALL, 50).
@@ -31,11 +35,14 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl test package <project> <package> [--timeout <seconds>]` | `eclipse-ide` | `runPackageTests` |
 | `eclipsectl test class <project> <class> [--timeout <seconds>]` | `eclipse-ide` | `runClassTests` |
 | `eclipsectl test method <project> <class> <method> [--timeout <seconds>]` | `eclipse-ide` | `runTestMethod` |
+| `eclipsectl test sessions [--limit <count>]` | `eclipse-ide` | `listTestSessions` |
+| `eclipsectl test results <session-id> [--max-failures <count>]` | `eclipse-ide` | `getTestSession` |
 | `eclipsectl editor current` | `eclipse-ide` | `getCurrentlyOpenedFile` |
 | `eclipsectl editor selection` | `eclipse-ide` | `getEditorSelection` |
 | `eclipsectl editor list` | `eclipse-ide` | `getOpenEditors` |
 | `eclipsectl editor open <file> [--line <line>] [--project <project>]` | `eclipse` | `openFile` |
 | `eclipsectl console output [--name <name>] [--max-lines <max-lines>] [--include-all-consoles <true/false>]` | `eclipse-ide` | `getConsoleOutput` |
+| `eclipsectl console launch <launch-id> [--max-lines <count>]` | `eclipse-debug` | `getLaunchConsoleOutput` |
 | `eclipsectl search text <pattern> [--pattern-file <pattern-file>...]` | `eclipse-ide` | `fileSearch` |
 | `eclipsectl search regex <pattern> [--pattern-file <pattern-file>...]` | `eclipse-ide` | `fileSearchRegExp` |
 | `eclipsectl search files [--pattern-file <pattern-file>...] [--max <max>]` | `eclipse-ide` | `findFiles` |
@@ -92,6 +99,8 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl debug thread-select <name> [--session <session>]` | `eclipse-debug` | `selectThread` |
 | `eclipsectl debug run <configuration> [--wait]` | `eclipse-debug` | `runDebug` |
 | `eclipsectl launch list` | `eclipse-debug` | `listRunConfigurations` |
+| `eclipsectl launch executions [--limit <count>]` | `eclipse-debug` | `listLaunches` |
+| `eclipsectl launch status <launch-id>` | `eclipse-debug` | `getLaunchStatus` |
 | `eclipsectl launch create-java <class> [--name <name>] [--project <project>] [--type <type>] [--args <args>] [--vm-args <vm-args>] [--cwd <cwd>] [--env <env>...] [--inherit-env <inherit-env>] [--name-conflict <name-conflict>]` | `eclipse-debug` | `createJavaLaunchConfiguration` |
 | `eclipsectl launch show <configuration> [--include-environment-values]` | `eclipse-debug` | `getLaunchConfiguration` |
 | `eclipsectl launch env <configuration> [--env <env>...] [--remove <remove>...] [--mode <mode>] [--inherit-env <inherit-env>]` | `eclipse-debug` | `updateLaunchEnvironment` |
@@ -109,6 +118,11 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl coverage run <configuration> [--wait]` | `eclipse-coverage` | `runCoverage` |
 | `eclipsectl coverage report` | `eclipse-coverage` | `getCoverageReport` |
 | `eclipsectl coverage class <class>` | `eclipse-coverage` | `getClassCoverage` |
+
+Use `launch executions` to find a recent launch ID. The same ID selects the
+execution in `launch status` and `console launch`. Use `test sessions` and
+`test results` to retrieve JUnit failures and traces. For JUnit executions,
+`test results` also accepts the launch ID.
 
 `launch env` additionally accepts `--clear` (send an explicit empty map, requires replace mode) and `--replace` (shortcut for `--mode replace`).
 

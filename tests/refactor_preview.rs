@@ -5,7 +5,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use eclipsectl::{cli, config::Config, mcp::Pool, operations};
+use eclipsectl::{
+    cli,
+    config::Config,
+    mcp::Pool,
+    operations::{self, Server},
+};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command, sync::Arc};
 use tokio::sync::Mutex;
@@ -43,7 +48,7 @@ fn preview_is_optional_and_remains_a_native_boolean_for_all_eight_refactorings()
             explicit.extend(["--preview", enabled]);
             let request = call(&explicit).unwrap();
             let op = operations::find(&request.operation).unwrap();
-            assert_eq!(op.server, "eclipse-refactor");
+            assert_eq!(op.server, Server::EclipseRefactor);
             let wire = op.wire_arguments(&request.arguments).unwrap();
             assert_eq!(wire["preview"], enabled == "true");
             assert_eq!(wire["offset"], 0);
@@ -73,7 +78,7 @@ fn report_offsets_and_ids_follow_the_plugin_schema() {
         let request = call(&[name, "/mnt/b/opaque-id"]).unwrap();
         let op = operations::find(&request.operation).unwrap();
         assert_eq!(op.tool, tool);
-        assert_eq!(op.server, "eclipse-refactor");
+        assert_eq!(op.server, Server::EclipseRefactor);
         assert_eq!(
             Value::Object(op.wire_arguments(&request.arguments).unwrap()),
             json!({"previewId":"/mnt/b/opaque-id"})

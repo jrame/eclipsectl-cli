@@ -11,9 +11,12 @@ eclipse-debug/enableBreakpoint
 eclipse-debug/evaluateExpression
 eclipse-debug/getDebugStatus
 eclipse-debug/getLaunchConfiguration
+eclipse-debug/getLaunchConsoleOutput
+eclipse-debug/getLaunchStatus
 eclipse-debug/getStackTrace
 eclipse-debug/getVariables
 eclipse-debug/listBreakpoints
+eclipse-debug/listLaunches
 eclipse-debug/listProcesses
 eclipse-debug/listRunConfigurations
 eclipse-debug/listThreads
@@ -47,11 +50,13 @@ eclipse-ide/getProjectDependencies
 eclipse-ide/getProjectLayout
 eclipse-ide/getProjectProperties
 eclipse-ide/getSource
+eclipse-ide/getTestSession
 eclipse-ide/getWorkspaceInfo
 eclipse-ide/getWorkspaceState
 eclipse-ide/importProject
 eclipse-ide/listMavenProjects
 eclipse-ide/listProjects
+eclipse-ide/listTestSessions
 eclipse-ide/readProjectResource
 eclipse-ide/runAllTests
 eclipse-ide/runClassTests

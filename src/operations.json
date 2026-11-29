@@ -374,6 +374,43 @@
     ]
   },
   {
+    "command": "test sessions",
+    "tool": "listTestSessions",
+    "server": "eclipse-ide",
+    "description": "List recent JUnit sessions with IDs and test counts.",
+    "args": [
+      {
+        "key": "limit",
+        "name": "limit",
+        "kind": "integer",
+        "min": 1,
+        "max": 2147483647
+      }
+    ]
+  },
+  {
+    "command": "test results",
+    "tool": "getTestSession",
+    "server": "eclipse-ide",
+    "description": "Show JUnit results and failure traces for a session or launch ID.",
+    "args": [
+      {
+        "key": "sessionId",
+        "name": "session-id",
+        "kind": "string",
+        "positional": true,
+        "required": true
+      },
+      {
+        "key": "maxFailures",
+        "name": "max-failures",
+        "kind": "integer",
+        "min": 1,
+        "max": 2147483647
+      }
+    ]
+  },
+  {
     "command": "editor current",
     "tool": "getCurrentlyOpenedFile",
     "server": "eclipse-ide",
@@ -434,6 +471,28 @@
       },
       {"key":"maxLines", "name":"max-lines", "kind":"integer", "wire":"string", "max":2147483647, "help":"Maximum recent lines (default: 100; 0 also uses the default)"},
       {"key":"includeAllConsoles", "name":"include-all-consoles", "kind":"boolean", "help":"Include all consoles (plugin default: false)"}
+    ]
+  },
+  {
+    "command": "console launch",
+    "tool": "getLaunchConsoleOutput",
+    "server": "eclipse-debug",
+    "description": "Read console output or the log for an exact launch ID.",
+    "args": [
+      {
+        "key": "launchId",
+        "name": "launch-id",
+        "kind": "string",
+        "positional": true,
+        "required": true
+      },
+      {
+        "key": "maxLines",
+        "name": "max-lines",
+        "kind": "integer",
+        "min": 1,
+        "max": 2147483647
+      }
     ]
   },
   {
@@ -2035,6 +2094,36 @@
     "server": "eclipse-debug",
     "description": "List available launch configurations.",
     "args": []
+  },
+  {
+    "command": "launch executions",
+    "tool": "listLaunches",
+    "server": "eclipse-debug",
+    "description": "List recent Eclipse launch executions with IDs and states.",
+    "args": [
+      {
+        "key": "limit",
+        "name": "limit",
+        "kind": "integer",
+        "min": 1,
+        "max": 2147483647
+      }
+    ]
+  },
+  {
+    "command": "launch status",
+    "tool": "getLaunchStatus",
+    "server": "eclipse-debug",
+    "description": "Show execution status for an exact launch ID.",
+    "args": [
+      {
+        "key": "launchId",
+        "name": "launch-id",
+        "kind": "string",
+        "positional": true,
+        "required": true
+      }
+    ]
   },
   {
     "command": "launch create-java",

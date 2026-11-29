@@ -3,7 +3,7 @@
 use eclipsectl::{
     config::{self, Settings},
     mcp::Pool,
-    operations::{self, Call},
+    operations::{self, ArgKind, Call},
 };
 use rmcp::{
     ServiceExt,
@@ -18,10 +18,7 @@ use std::collections::BTreeSet;
 #[ignore = "requires a running Eclipse plugin and credentials"]
 async fn plugin_schemas_cover_every_registered_operation() {
     let config = config::load(&Settings::default(), &std::env::current_dir().unwrap()).unwrap();
-    let servers: BTreeSet<_> = operations::inventory()
-        .iter()
-        .map(|op| op.server.as_str())
-        .collect();
+    let servers: BTreeSet<_> = operations::inventory().iter().map(|op| op.server).collect();
     let mut problems = Vec::new();
     for server in servers {
         let mut transport = StreamableHttpClientTransportConfig::with_uri(format!(
@@ -71,12 +68,12 @@ async fn plugin_schemas_cover_every_registered_operation() {
                     let expected = if arg.wire.is_some() {
                         "string"
                     } else {
-                        match arg.kind.as_str() {
-                            "integer" => "integer",
-                            "boolean" | "flag" => "boolean",
-                            "env" => "object",
-                            "strings" if arg.key == "path" || arg.key == "paths" => "string",
-                            "strings" => "array",
+                        match arg.kind {
+                            ArgKind::Integer => "integer",
+                            ArgKind::Boolean | ArgKind::Flag => "boolean",
+                            ArgKind::Env => "object",
+                            ArgKind::Strings if arg.key == "path" || arg.key == "paths" => "string",
+                            ArgKind::Strings => "array",
                             _ => "string",
                         }
                     };

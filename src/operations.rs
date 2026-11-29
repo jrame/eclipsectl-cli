@@ -10,11 +10,66 @@ use std::{
     sync::OnceLock,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Server {
+    Eclipse,
+    EclipseIde,
+    EclipseDebug,
+    EclipseRefactor,
+    EclipseSource,
+    EclipseCodegen,
+    EclipseCoverage,
+}
+
+impl Server {
+    /// Name of the MCP endpoint (`/mcp/{name}`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Eclipse => "eclipse",
+            Self::EclipseIde => "eclipse-ide",
+            Self::EclipseDebug => "eclipse-debug",
+            Self::EclipseRefactor => "eclipse-refactor",
+            Self::EclipseSource => "eclipse-source",
+            Self::EclipseCodegen => "eclipse-codegen",
+            Self::EclipseCoverage => "eclipse-coverage",
+        }
+    }
+}
+
+impl std::fmt::Display for Server {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArgKind {
+    String,
+    Integer,
+    Boolean,
+    Flag,
+    Switch,
+    Strings,
+    Csv,
+    Env,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wire {
+    String,
+    Space,
+    Csv,
+}
+
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Operation {
     pub command: String,
     pub tool: String,
-    pub server: String,
+    pub server: Server,
     pub description: String,
     pub args: Vec<Argument>,
     #[serde(default)]
@@ -22,11 +77,12 @@ pub struct Operation {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Argument {
     pub key: String,
     pub name: String,
-    pub kind: String,
-    pub wire: Option<String>,
+    pub kind: ArgKind,
+    pub wire: Option<Wire>,
     #[serde(default)]
     pub positional: bool,
     #[serde(default)]
@@ -75,7 +131,7 @@ impl Operation {
     /// Allow buildProjects to return its timeout/cancellation report before the client expires.
     /// Queue and connection budgets remain independent of this per-invocation budget.
     pub fn operation_timeout(&self, arguments: &Map<String, Value>, configured: u64) -> u64 {
-        if self.server == "eclipse-ide" && self.tool == "buildProjects" {
+        if self.server == Server::EclipseIde && self.tool == "buildProjects" {
             configured.max(
                 arguments
                     .get("timeoutSeconds")
@@ -88,6 +144,31 @@ impl Operation {
         }
     }
 
+    /// Total time the client waits for the daemon: queueing, initialization and execution.
+    /// Waiting operations budget one queue/execution slot plus their polling timeout.
+    pub fn client_timeout(
+        &self,
+        config: &crate::config::Config,
+        arguments: &Map<String, Value>,
+    ) -> std::time::Duration {
+        let secs = if self.wait_for.is_some() {
+            config.connect_timeout
+                + config.operation_timeout
+                + arguments
+                    .get("timeout")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(config.operation_timeout)
+                + 10
+        } else {
+            config.connect_timeout
+                + config.operation_timeout * 2
+                + 10
+                + (self.operation_timeout(arguments, config.operation_timeout)
+                    - config.operation_timeout)
+        };
+        std::time::Duration::from_secs(secs)
+    }
+
     /// Convert validated CLI values to the actual Eclipse plugin wire types.
     pub fn wire_arguments(&self, arguments: &Map<String, Value>) -> Result<Map<String, Value>> {
         self.validate(arguments)?;
@@ -98,16 +179,16 @@ impl Operation {
                 continue;
             }
             if let (Some(wire), Some(value)) = (&arg.wire, arguments.get(&arg.key)) {
-                let encoded = match wire.as_str() {
-                    "string" if value.is_boolean() || value.is_number() => value.to_string(),
-                    "space" | "csv" => {
+                let encoded = match wire {
+                    Wire::String if value.is_boolean() || value.is_number() => value.to_string(),
+                    Wire::Space | Wire::Csv => {
                         let items: Vec<_> = value
                             .as_array()
                             .context("Expected an argument list")?
                             .iter()
                             .map(|v| v.as_str().context("Expected a string argument"))
                             .collect::<Result<_>>()?;
-                        items.join(if wire == "space" { " " } else { "," })
+                        items.join(if *wire == Wire::Space { " " } else { "," })
                     }
                     _ => bail!("Invalid compiled wire encoding"),
                 };
@@ -120,7 +201,7 @@ impl Operation {
     pub fn call(&self, matches: &ArgMatches, cwd: &Path) -> Result<Call> {
         let mut arguments = Map::new();
         for arg in &self.args {
-            if arg.kind == "switch" {
+            if arg.kind == ArgKind::Switch {
                 arguments.insert(arg.key.clone(), Value::from(matches.get_flag(&arg.name)));
                 continue;
             }
@@ -131,12 +212,12 @@ impl Operation {
             let mut value = if values.is_empty() {
                 None
             } else {
-                Some(match arg.kind.as_str() {
-                    "integer" => Value::from(values[0].parse::<u64>()?),
-                    "boolean" | "flag" => Value::from(values[0].parse::<bool>()?),
-                    "strings" => Value::from(values.clone()),
-                    "csv" => Value::from(values.join(",")),
-                    "env" => {
+                Some(match arg.kind {
+                    ArgKind::Integer => Value::from(values[0].parse::<u64>()?),
+                    ArgKind::Boolean | ArgKind::Flag => Value::from(values[0].parse::<bool>()?),
+                    ArgKind::Strings => Value::from(values.clone()),
+                    ArgKind::Csv => Value::from(values.join(",")),
+                    ArgKind::Env => {
                         let mut map = Map::new();
                         for entry in &values {
                             let (key, val) = entry
@@ -200,55 +281,7 @@ impl Operation {
                 arguments.insert(arg.key.clone(), value);
             }
         }
-        // Preserve the original <file> <offset> <name> syntax while accepting
-        // <file-or-class> <old-name> <name> --line/--method and <file> <name> --offset.
-        if self.command == "refactor rename-variable"
-            && !["offset", "lineNumber", "methodName"]
-                .iter()
-                .any(|key| arguments.contains_key(*key))
-            && let Some(offset) = arguments
-                .get("oldName")
-                .and_then(Value::as_str)
-                .and_then(|value| value.parse::<u64>().ok())
-        {
-            arguments.remove("oldName");
-            arguments.insert("offset".into(), Value::from(offset));
-        }
-        let clear = matches
-            .try_get_one::<bool>("clear")
-            .ok()
-            .flatten()
-            .copied()
-            .unwrap_or(false);
-        let replace = matches
-            .try_get_one::<bool>("replace")
-            .ok()
-            .flatten()
-            .copied()
-            .unwrap_or(false);
-        if clear {
-            arguments.insert("variables".into(), Value::Object(Map::new()));
-        }
-        if replace {
-            arguments.insert("updateMode".into(), Value::from("replace"));
-        }
-        if clear && arguments.get("updateMode").and_then(Value::as_str) != Some("replace") {
-            bail!("--clear requires --replace or --mode replace");
-        }
-        // The Eclipse refresh API accepts comma-separated paths, not a JSON array.
-        for key in ["path", "paths"] {
-            if let Some(Value::Array(paths)) = arguments.get(key) {
-                let mut output = Vec::new();
-                for path in paths {
-                    let path = path.as_str().context("Expected path")?;
-                    if path.contains(',') {
-                        bail!("The Eclipse refresh API cannot represent paths containing commas");
-                    }
-                    output.push(path.to_owned());
-                }
-                arguments.insert(key.into(), Value::from(output.join(",")));
-            }
-        }
+        crate::rules::normalize_call(self, matches, &mut arguments)?;
         self.validate(&arguments)?;
         Ok(Call {
             operation: self.command.clone(),
@@ -268,15 +301,19 @@ impl Operation {
                 bail!("Missing argument {}", arg.name);
             }
             if let Some(v) = value {
-                let valid = match arg.kind.as_str() {
-                    "integer" => v.as_u64().is_some(),
-                    "boolean" | "flag" => v.is_boolean(),
-                    "switch" => v == &Value::Bool(true),
-                    "env" => v
+                let valid = match arg.kind {
+                    ArgKind::Integer => v.as_u64().is_some(),
+                    ArgKind::Boolean | ArgKind::Flag => v.is_boolean(),
+                    ArgKind::Switch => v == &Value::Bool(true),
+                    ArgKind::Env => v
                         .as_object()
                         .is_some_and(|m| m.values().all(Value::is_string)),
-                    "strings" if matches!(arg.key.as_str(), "path" | "paths") => v.is_string(),
-                    "strings" => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+                    ArgKind::Strings if matches!(arg.key.as_str(), "path" | "paths") => {
+                        v.is_string()
+                    }
+                    ArgKind::Strings => {
+                        v.as_array().is_some_and(|a| a.iter().all(Value::is_string))
+                    }
                     _ => v.is_string(),
                 };
                 if !valid {
@@ -295,150 +332,65 @@ impl Operation {
                 }
             }
         }
-        if self.tool == "buildProjects"
-            && let Some(names) = args.get("projectNames").and_then(Value::as_array)
-            && (names.is_empty()
-                || names.iter().any(|name| {
-                    name.as_str()
-                        .is_none_or(|name| name.trim().is_empty() || name.contains(','))
-                }))
-        {
-            bail!("Project names must be nonblank and cannot contain commas; repeat --project");
-        }
-        if self.tool == "updateLaunchEnvironment"
-            && args.get("updateMode").and_then(Value::as_str) == Some("replace")
-            && args.contains_key("removeVariables")
-        {
-            bail!("--remove cannot be combined with replace mode");
-        }
-        if self.tool == "refactorExtractMethod"
-            && args.get("startLine").and_then(Value::as_u64)
-                > args.get("endLine").and_then(Value::as_u64)
-        {
-            bail!("start-line must not exceed end-line");
-        }
-        if self.server == "eclipse-refactor" && self.args.iter().any(|arg| arg.key == "offset") {
-            for key in ["offset", "length"] {
-                if let Some(value) = args.get(key).and_then(Value::as_u64)
-                    && (value > i32::MAX as u64 || (key == "length" && value == 0))
-                {
-                    bail!("{key} must fit a Java int; length must be positive");
-                }
-            }
-            if let (Some(offset), Some(length)) = (
-                args.get("offset").and_then(Value::as_u64),
-                args.get("length").and_then(Value::as_u64),
-            ) && offset + length > i32::MAX as u64
-            {
-                bail!("Selection end must fit a Java int");
-            }
-        }
-        if self.tool == "refactorRenameVariable" {
-            if args.contains_key("offset") {
-                if ["oldName", "lineNumber", "methodName"]
-                    .iter()
-                    .any(|key| args.contains_key(*key))
-                {
-                    bail!("--offset cannot be combined with an old name, --line or --method");
-                }
-            } else {
-                if !args
-                    .get("oldName")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.trim().is_empty())
-                {
-                    bail!("Supply an old name with --line/--method, or use --offset");
-                }
-                if !args.contains_key("lineNumber") && !args.contains_key("methodName") {
-                    bail!("Select the variable with --line and/or --method, or use --offset");
-                }
-            }
-            for key in ["newName", "methodName"] {
-                if args
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s.trim().is_empty())
-                {
-                    bail!("{key} must not be empty");
-                }
-            }
-        }
-        if self.tool == "refactorChangeSignature" {
-            if !["newName", "returnType", "visibility", "parameters"]
-                .iter()
-                .any(|key| args.contains_key(*key))
-            {
-                bail!("Specify --name, --return-type, --visibility or --parameters");
-            }
-            for key in ["newName", "returnType"] {
-                if args
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s.trim().is_empty())
-                {
-                    bail!("{key} must not be empty");
-                }
-            }
-            if let Some(parameters) = args.get("parameters").and_then(Value::as_str) {
-                validate_parameters(parameters)?;
-            }
-        }
-        if self.tool == "refactorInlineMethod"
-            && args.get("deleteSource").and_then(Value::as_bool) == Some(true)
-            && args.get("inlineAll").and_then(Value::as_bool) != Some(true)
-        {
-            bail!("--delete-source true requires --all true");
-        }
+        crate::rules::validate(self, args)?;
         Ok(())
     }
 }
 
-fn validate_parameters(input: &str) -> Result<()> {
-    let value: Value = serde_json::from_str(input).context("parameters must be a JSON array")?;
-    let parameters = value
-        .as_array()
-        .context("parameters must be a JSON array")?;
-    let mut indices = std::collections::HashSet::new();
-    for parameter in parameters {
-        let fields = parameter
-            .as_object()
-            .context("Each parameter must be an object")?;
-        if fields
-            .keys()
-            .any(|key| !["oldIndex", "name", "type", "defaultValue"].contains(&key.as_str()))
-        {
-            bail!("Unknown parameter field");
-        }
-        let index = fields
-            .get("oldIndex")
-            .and_then(Value::as_i64)
-            .filter(|index| (-1..=i32::MAX as i64).contains(index))
-            .context("Each parameter needs an oldIndex (-1 for a new parameter)")?;
-        if index >= 0 && !indices.insert(index) {
-            bail!("Duplicate parameter oldIndex");
-        }
-        for key in ["name", "type"] {
-            if !fields
-                .get(key)
-                .and_then(Value::as_str)
-                .is_some_and(|s| !s.trim().is_empty())
-            {
-                bail!("Each parameter needs a nonempty {key}");
-            }
-        }
-        if let Some(default) = fields.get("defaultValue")
-            && !default.is_string()
-        {
-            bail!("defaultValue must be a Java expression string");
-        }
-        if index == -1
-            && !fields
-                .get("defaultValue")
-                .and_then(Value::as_str)
-                .is_some_and(|s| !s.trim().is_empty())
-        {
-            bail!("New parameters need a defaultValue Java expression for existing callers");
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use serde_json::json;
+    use std::time::Duration;
+
+    fn config() -> Config {
+        Config {
+            eclipse_url: "http://localhost:8124".into(),
+            bearer_token: None,
+            connect_timeout: 30,
+            operation_timeout: 300,
         }
     }
-    Ok(())
+
+    fn args(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn client_timeout_for_plain_operation() {
+        let op = find("workspace info").unwrap();
+        assert_eq!(
+            op.client_timeout(&config(), &Map::new()),
+            Duration::from_secs(30 + 600 + 10)
+        );
+    }
+
+    #[test]
+    fn client_timeout_adds_build_projects_surplus() {
+        let op = find("build eclipse").unwrap();
+        // Surplus only when timeoutSeconds + 10 exceeds the configured operation timeout.
+        assert_eq!(
+            op.client_timeout(&config(), &args(json!({"timeoutSeconds": 100}))),
+            Duration::from_secs(640)
+        );
+        assert_eq!(
+            op.client_timeout(&config(), &args(json!({"timeoutSeconds": 500}))),
+            Duration::from_secs(640 + 210)
+        );
+    }
+
+    #[test]
+    fn client_timeout_for_wait_operations_uses_polling_timeout() {
+        let op = find("workspace wait").unwrap();
+        assert!(op.wait_for.is_some());
+        assert_eq!(
+            op.client_timeout(&config(), &Map::new()),
+            Duration::from_secs(30 + 300 + 300 + 10)
+        );
+        assert_eq!(
+            op.client_timeout(&config(), &args(json!({"timeout": 45}))),
+            Duration::from_secs(30 + 300 + 45 + 10)
+        );
+    }
 }

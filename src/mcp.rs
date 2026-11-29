@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     ipc::Response,
-    operations::{Call, find},
+    operations::{Call, Server, find},
 };
 use anyhow::{Context, Result};
 use rmcp::{
@@ -26,12 +26,12 @@ pub struct Pool {
 }
 
 impl Pool {
-    async fn slot(&self, config: &Config, server: &str) -> Slot {
+    async fn slot(&self, config: &Config, server: Server) -> Slot {
         let mut hash = Sha256::new();
         for part in [
             config.eclipse_url.as_bytes(),
             config.bearer_token.as_deref().unwrap_or("").as_bytes(),
-            server.as_bytes(),
+            server.as_str().as_bytes(),
         ] {
             hash.update((part.len() as u64).to_be_bytes());
             hash.update(part);
@@ -46,7 +46,7 @@ impl Pool {
             .clone()
     }
 
-    async fn connect(config: &Config, server: &str) -> Result<Session> {
+    async fn connect(config: &Config, server: Server) -> Result<Session> {
         config.validate()?;
         let client = reqwest::Client::builder()
             .connect_timeout(config.connect_duration())
@@ -82,7 +82,7 @@ impl Pool {
         {
             return Response::error("invalid_request", e.to_string());
         }
-        let slot = self.slot(config, &op.server).await;
+        let slot = self.slot(config, op.server).await;
         // Waiting for a session is bounded separately; the operation gets its complete budget after acquiring it.
         let mut session = match tokio::time::timeout(config.operation_duration(), slot.lock()).await
         {
@@ -92,7 +92,7 @@ impl Pool {
             }
         };
         if session.is_none() {
-            match Self::connect(config, &op.server).await {
+            match Self::connect(config, op.server).await {
                 Ok(connected) => *session = Some(connected),
                 Err(e) => {
                     return Response::error("connection_failed", config.redact(format!("{e:#}")));
@@ -107,6 +107,9 @@ impl Pool {
                     "Cannot serialize operation arguments",
                 );
             }
+        };
+        let Some(active) = session.as_ref() else {
+            return Response::error("connection_failed", "MCP session unavailable");
         };
         let outcome = if let Some(condition) = op.wait_for {
             crate::wait::until(
@@ -123,11 +126,11 @@ impl Pool {
                         .and_then(Value::as_u64)
                         .unwrap_or(250),
                 ),
-                || Self::invoke(session.as_ref().expect("connected"), config, op, &arguments),
+                || Self::invoke(active, config, op, &arguments),
             )
             .await
         } else {
-            Self::invoke(session.as_ref().expect("connected"), config, op, &arguments).await
+            Self::invoke(active, config, op, &arguments).await
         };
         if outcome.error.as_ref().is_some_and(|error| {
             matches!(
@@ -209,24 +212,22 @@ impl Pool {
         if let Err(e) = config.validate() {
             return Response::error("invalid_config", e.to_string());
         }
-        let slot = self.slot(config, "eclipse-ide").await;
+        let slot = self.slot(config, Server::EclipseIde).await;
         let mut session = match tokio::time::timeout(config.operation_duration(), slot.lock()).await
         {
             Ok(guard) => guard,
             Err(_) => return Response::error("queue_timeout", "MCP session is busy"),
         };
         if session.is_none() {
-            match Self::connect(config, "eclipse-ide").await {
+            match Self::connect(config, Server::EclipseIde).await {
                 Ok(connected) => *session = Some(connected),
                 Err(e) => return Response::error("connection_failed", config.redact(format!("{e:#}. Check Eclipse, its HTTP bind address, port, token and firewall. WSL NAT requires the Windows host IP; mirrored networking can use localhost."))),
             }
         }
-        match tokio::time::timeout(
-            config.operation_duration(),
-            session.as_ref().expect("connected").list_all_tools(),
-        )
-        .await
-        {
+        let Some(active) = session.as_ref() else {
+            return Response::error("connection_failed", "MCP session unavailable");
+        };
+        match tokio::time::timeout(config.operation_duration(), active.list_all_tools()).await {
             Ok(Ok(tools)) => Response::success(
                 json!({"configuration":"ok", "daemon":"ok", "mcp":"ok", "eclipse_url":config.eclipse_url, "authentication_configured":config.bearer_token.is_some(), "tools":tools.len(), "wsl":crate::paths::is_wsl()}),
             ),
