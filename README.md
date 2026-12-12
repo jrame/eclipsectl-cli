@@ -147,6 +147,8 @@ cargo build --locked --release
 
 The library separates CLI, registry, paths, configuration, IPC, MCP sessions and daemon. `src/operations.json` is the shared command contract; keep it synchronized with `docs/COMMANDS.md`. Commit `Cargo.lock`.
 
+After a plugin change, copy its generated contract with `scripts/sync-plugin-contract.ps1 -PluginDir <plugin checkout>` (or `sh scripts/sync-plugin-contract.sh <plugin checkout>`). `tests/plugin_contract.rs` then checks argument types and required parameters, and fails when the plugin rewords a tool or parameter description since the CLI help was last reviewed: it lists the commands to re-read in `src/operations.json`. Once reviewed, record the new wording with `ECLIPSECTL_BLESS_DESCRIPTIONS=1 cargo test --test plugin_contract cli_help_was_reviewed`. Command syntax in group help is generated from `src/operations.json`, and a test requires every visible command and option to have a description.
+
 CI checks Windows/Linux. Tags named `v*` build and publish native x64 archives with SHA-256 checksums. Real Eclipse validation requires a configured plugin and is separate from mock-based CI.
 
 ## Create Java projects

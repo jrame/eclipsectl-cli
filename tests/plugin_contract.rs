@@ -1,5 +1,5 @@
-//! Snapshot exported from Java declarations by the plugin's GenerateToolCatalog.java.
-//! Refresh from docs/mcp-tool-contract.json in eclipsectl-mcp-plugin after API changes.
+//! Verbatim copy of docs/mcp-tool-contract.json, generated from the plugin's Java declarations
+//! by GenerateToolCatalog.java. Refresh it with scripts/sync-plugin-contract.{ps1,sh}.
 use eclipsectl::operations::{self, ArgKind, Argument};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -10,6 +10,8 @@ struct Tool {
     server: String,
     tool: String,
     params: Vec<Param>,
+    #[serde(default)]
+    description: String,
 }
 
 #[derive(Deserialize)]
@@ -20,6 +22,8 @@ struct Param {
     #[serde(rename = "javaType")]
     java_type: String,
     required: bool,
+    #[serde(default)]
+    description: String,
 }
 
 fn sample(arg: &Argument) -> Value {
@@ -82,11 +86,13 @@ fn every_wire_argument_matches_the_java_backed_plugin_contract() {
                     .iter()
                     .find(|param| &param.name == name)
                     .unwrap_or_else(|| panic!("{}: unknown plugin argument {name}", op.command));
-                assert_eq!(
+                // A union such as "string|array" accepts any of its member types.
+                assert!(
+                    param.schema_type.split('|').any(|t| t == json_type(value)),
+                    "{} / {name}: sent {} for {} (Java {})",
+                    op.command,
                     json_type(value),
                     param.schema_type,
-                    "{} / {name} (Java {})",
-                    op.command,
                     param.java_type
                 );
             }
@@ -138,5 +144,69 @@ fn every_wire_argument_matches_the_java_backed_plugin_contract() {
         covered.len(),
         tools.len(),
         "All plugin tools must be checked"
+    );
+}
+
+const REVIEWED: &str = "tests/plugin-descriptions.reviewed";
+
+/// FNV-1a 64: a stable fingerprint of the plugin wording, no extra dependency.
+fn fingerprint(tool: &Tool) -> String {
+    let mut text = tool.description.clone();
+    for param in &tool.params {
+        text.push_str(&format!("\n{}={}", param.name, param.description));
+    }
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// The CLI help is written for the command line, not copied from the plugin. When the
+/// plugin changes a tool or parameter description, this fails until someone re-reads
+/// the matching help in src/operations.json and records the new wording as reviewed.
+#[test]
+fn cli_help_was_reviewed_against_the_current_plugin_descriptions() {
+    let tools: Vec<Tool> = serde_json::from_str(include_str!("plugin-tool-contract.json")).unwrap();
+    let current: Vec<String> = tools
+        .iter()
+        .map(|t| format!("{}/{} {}", t.server, t.tool, fingerprint(t)))
+        .collect();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(REVIEWED);
+    if std::env::var_os("ECLIPSECTL_BLESS_DESCRIPTIONS").is_some() {
+        std::fs::write(&path, current.join("\n") + "\n").unwrap();
+        return;
+    }
+    let reviewed = std::fs::read_to_string(&path).unwrap_or_default();
+    let reviewed: BTreeSet<&str> = reviewed.lines().collect();
+    let mut stale = Vec::new();
+    for (tool, line) in tools.iter().zip(&current) {
+        if reviewed.contains(line.as_str()) {
+            continue;
+        }
+        let commands: Vec<&str> = operations::inventory()
+            .iter()
+            .filter(|op| op.server.as_str() == tool.server && op.tool == tool.tool)
+            .map(|op| op.command.as_str())
+            .collect();
+        let mut entry = format!(
+            "- {}/{} (eclipsectl {}): {}",
+            tool.server,
+            tool.tool,
+            commands.join(", eclipsectl "),
+            tool.description
+        );
+        for param in &tool.params {
+            entry.push_str(&format!("\n    {}: {}", param.name, param.description));
+        }
+        stale.push(entry);
+    }
+    assert!(
+        stale.is_empty(),
+        "The plugin changed these descriptions since the CLI help was reviewed:\n{}\n\n\
+         Update the matching description/help in src/operations.json if needed, then run\n\
+         ECLIPSECTL_BLESS_DESCRIPTIONS=1 cargo test --test plugin_contract cli_help_was_reviewed",
+        stale.join("\n")
     );
 }
