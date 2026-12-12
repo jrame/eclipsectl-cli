@@ -100,7 +100,8 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       }
     ]
   },
@@ -115,7 +116,8 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       }
     ]
   },
@@ -130,14 +132,16 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       },
       {
         "key": "resourcePath",
         "name": "path",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "File path relative to the project root"
       }
     ]
   },
@@ -166,7 +170,8 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true
+        "path": true,
+        "help": "Directory containing the project to import"
       },
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
@@ -182,14 +187,16 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       },
       {
         "key": "directoryPath",
         "name": "path",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Directory path relative to the project root; parents are created"
       }
     ]
   },
@@ -204,7 +211,8 @@
         "name": "fqn",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified class name (e.g. java.util.List)"
       }
     ]
   },
@@ -219,7 +227,8 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified class name (e.g. com.example.User)"
       }
     ]
   },
@@ -234,14 +243,16 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified class name (e.g. com.example.User)"
       },
       {
         "key": "methodName",
         "name": "method",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Method name"
       },
       {"key":"methodSignature", "name":"signature", "kind":"string", "help":"Comma-separated JDT parameter type signatures to select an overload"},
       {"key":"maxDepth", "name":"max-depth", "kind":"integer", "max":2147483647, "help":"Hierarchy depth (default: 3; 0 also uses the default)"}
@@ -258,7 +269,8 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       },
       {
         "key": "goals",
@@ -266,7 +278,8 @@
         "kind": "strings",
         "positional": true,
         "required": true,
-        "wire": "space"
+        "wire": "space",
+        "help": "Maven goals and phases (e.g. clean install)"
       },
       {"key":"profiles", "name":"profile", "kind":"strings", "wire":"csv", "help":"Maven profile; repeat to activate several profiles"},
       {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin Maven timeout (0: unlimited; advertised as seconds, currently implemented as minutes)"}
@@ -281,7 +294,8 @@
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Only report problems of this project (default: all projects)"
       },
       {"key":"severity", "name":"severity", "kind":"string", "choices":["ERROR","WARNING","ALL"], "ignore_case":true, "help":"Severity filter, case-insensitive (plugin default: ALL)"},
       {"key":"maxResults", "name":"max", "kind":"integer", "max":2147483647, "help":"Maximum returned problems (plugin default: 50)"}
@@ -308,14 +322,16 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       },
       {
         "key": "packageName",
         "name": "package",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Package containing the tests"
       },
       {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
     ]
@@ -331,14 +347,16 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       },
       {
         "key": "className",
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Test class name (simple or fully qualified)"
       },
       {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
     ]
@@ -354,21 +372,24 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       },
       {
         "key": "className",
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Test class name (simple or fully qualified)"
       },
       {
         "key": "methodName",
         "name": "method",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Test method name"
       },
       {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
     ]
@@ -384,7 +405,8 @@
         "name": "limit",
         "kind": "integer",
         "min": 1,
-        "max": 2147483647
+        "max": 2147483647,
+        "help": "Maximum sessions to list"
       }
     ]
   },
@@ -399,14 +421,16 @@
         "name": "session-id",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "JUnit session ID or launch ID (from test sessions)"
       },
       {
         "key": "maxFailures",
         "name": "max-failures",
         "kind": "integer",
         "min": 1,
-        "max": 2147483647
+        "max": 2147483647,
+        "help": "Maximum failures with traces to show"
       }
     ]
   },
@@ -444,17 +468,20 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647
+        "kind": "integer", "max": 2147483647,
+        "help": "1-based line to reveal"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -467,7 +494,8 @@
       {
         "key": "consoleName",
         "name": "name",
-        "kind": "string"
+        "kind": "string",
+        "help": "Console name (default: the active console)"
       },
       {"key":"maxLines", "name":"max-lines", "kind":"integer", "wire":"string", "max":2147483647, "help":"Maximum recent lines (default: 100; 0 also uses the default)"},
       {"key":"includeAllConsoles", "name":"include-all-consoles", "kind":"boolean", "help":"Include all consoles (plugin default: false)"}
@@ -484,14 +512,16 @@
         "name": "launch-id",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Exact launch ID (from launch executions or run output)"
       },
       {
         "key": "maxLines",
         "name": "max-lines",
         "kind": "integer",
         "min": 1,
-        "max": 2147483647
+        "max": 2147483647,
+        "help": "Maximum recent lines"
       }
     ]
   },
@@ -506,13 +536,15 @@
         "name": "pattern",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Text to search for"
       },
       {
         "key": "fileNamePatterns",
         "name": "pattern-file",
         "kind": "strings",
-        "wire": "csv"
+        "wire": "csv",
+        "help": "File name glob (e.g. '*.java'); repeat for several patterns"
       }
     ]
   },
@@ -527,13 +559,15 @@
         "name": "pattern",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Regular expression to search for"
       },
       {
         "key": "fileNamePatterns",
         "name": "pattern-file",
         "kind": "strings",
-        "wire": "csv"
+        "wire": "csv",
+        "help": "File name glob (e.g. '*.java'); repeat for several patterns"
       }
     ]
   },
@@ -547,13 +581,15 @@
         "key": "fileNamePatterns",
         "name": "pattern-file",
         "kind": "strings",
-        "wire": "csv"
+        "wire": "csv",
+        "help": "File name glob (e.g. '*.java'); repeat for several patterns"
       },
       {
         "key": "maxResults",
         "name": "max",
         "kind": "string",
-        "default": "200"
+        "default": "200",
+        "help": "Maximum returned files"
       }
     ]
   },
@@ -568,19 +604,22 @@
         "name": "text",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Text to search for"
       },
       {
         "key": "replacementText",
         "name": "replacement",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Replacement text"
       },
       {
         "key": "fileNamePatterns",
         "name": "pattern-file",
-        "kind": "csv"
+        "kind": "csv",
+        "help": "File name glob (e.g. '*.java'); repeat or separate with commas"
       }
     ]
   },
@@ -595,7 +634,8 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Type name prefix or pattern (*, ? or CamelCase)"
       }
     ]
   },
@@ -610,30 +650,35 @@
         "name": "element-type",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Element kind: type, method, field, package or constructor"
       },
       {
         "key": "elementName",
         "name": "element-name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified type name, or simple/qualified method or field name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Limit the search to this project"
       },
       {
         "key": "scope",
         "name": "scope",
         "kind": "string",
-        "default": "workspace"
+        "default": "workspace",
+        "help": "Search scope: workspace or project (with --project)"
       },
       {
         "key": "includeSubtypes",
         "name": "include-subtypes",
-        "kind": "flag"
+        "kind": "flag",
+        "help": "For type searches, include references to subtypes"
       }
     ]
   },
@@ -648,7 +693,8 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified class name (e.g. com.example.User)"
       }
     ]
   },
@@ -663,19 +709,22 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified class name (e.g. com.example.User)"
       },
       {
         "key": "methodName",
         "name": "method",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Method name"
       },
       {
         "key": "methodSignature",
         "name": "signature",
-        "kind": "string"
+        "kind": "string",
+        "help": "Comma-separated JDT parameter type signatures to select an overload"
       }
     ]
   },
@@ -690,12 +739,14 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified interface or abstract class name"
       },
       {
         "key": "methodName",
         "name": "method",
-        "kind": "string"
+        "kind": "string",
+        "help": "Only find implementations of this method"
       }
     ]
   },
@@ -715,19 +766,22 @@
           "ERROR",
           "WARNING",
           "ALL"
-        ]
+        ],
+        "help": "Severity filter, case-insensitive"
       },
       {
         "key": "maxResults",
         "name": "max",
         "kind": "integer",
         "default": "10",
-        "max": 2147483647
+        "max": 2147483647,
+        "help": "Maximum returned problems (0: plugin default of 50)"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Only report problems of this project (default: all projects)"
       }
     ]
   },
@@ -744,22 +798,26 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "string"
+        "kind": "string",
+        "help": "Only problems on this 1-based line"
       },
       {
         "key": "problemId",
         "name": "problem-id",
-        "kind": "string"
+        "kind": "string",
+        "help": "Only this problem ID"
       }
     ]
   },
@@ -776,26 +834,30 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lineNumber",
         "name": "line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based line of the problem"
       },
       {
         "key": "fixIndex",
         "name": "index",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based Quick Fix index from problems quickfixes"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -812,12 +874,14 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -839,7 +903,8 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Maven project name"
       }
     ]
   },
@@ -854,7 +919,8 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Maven project name"
       }
     ]
   },
@@ -869,7 +935,8 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Eclipse project name"
       }
     ]
   },
@@ -886,19 +953,22 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "Java file declaring the type"
       },
       {
         "key": "newTypeName",
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "New type name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -915,19 +985,22 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "Java file declaring the type"
       },
       {
         "key": "targetPackage",
         "name": "package",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Destination package"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -944,19 +1017,22 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "newFileName",
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "New file name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -971,19 +1047,22 @@
         "name": "package",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Package to rename"
       },
       {
         "key": "newPackageName",
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "New package name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -1000,7 +1079,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File or folder to move"
       },
       {
         "key": "targetPath",
@@ -1009,12 +1089,14 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "Destination folder"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -1031,33 +1113,38 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "startLine",
         "name": "start-line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "First line to extract (1-based, inclusive)"
       },
       {
         "key": "endLine",
         "name": "end-line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Last line to extract (1-based, inclusive)"
       },
       {
         "key": "methodName",
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Name of the new method"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "visibility",
@@ -1069,7 +1156,8 @@
           "protected",
           "public",
           "package"
-        ]
+        ],
+        "help": "Visibility of the new member"
       }
     ]
   },
@@ -1086,7 +1174,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1101,12 +1190,14 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "New method name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1129,7 +1220,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1144,12 +1236,14 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "New field name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1172,7 +1266,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "oldName",
@@ -1207,12 +1302,14 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "New variable name"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1235,7 +1332,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1248,12 +1346,14 @@
       {
         "key": "newName",
         "name": "name",
-        "kind": "string"
+        "kind": "string",
+        "help": "New method name (default: unchanged)"
       },
       {
         "key": "returnType",
         "name": "return-type",
-        "kind": "string"
+        "kind": "string",
+        "help": "New return type (default: unchanged)"
       },
       {
         "key": "visibility",
@@ -1264,7 +1364,8 @@
           "protected",
           "public",
           "package"
-        ]
+        ],
+        "help": "New visibility (default: unchanged)"
       },
       {
         "key": "parameters",
@@ -1275,7 +1376,8 @@
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1298,7 +1400,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1321,7 +1424,8 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Name of the new local variable"
       },
       {
         "key": "replaceAll",
@@ -1338,7 +1442,8 @@
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1361,7 +1466,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1384,7 +1490,8 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Name of the new constant"
       },
       {
         "key": "visibility",
@@ -1395,7 +1502,8 @@
           "protected",
           "public",
           "package"
-        ]
+        ],
+        "help": "Visibility of the new constant"
       },
       {
         "key": "replaceAll",
@@ -1406,7 +1514,8 @@
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1429,7 +1538,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1454,7 +1564,8 @@
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1477,7 +1588,8 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "offset",
@@ -1490,7 +1602,8 @@
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "preview",
@@ -1511,7 +1624,8 @@
         "name": "preview-id",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "One-use preview ID returned by a --preview refactoring"
       },
       {
         "key": "offset",
@@ -1533,7 +1647,8 @@
         "name": "preview-id",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "One-use preview ID returned by a --preview refactoring"
       }
     ]
   },
@@ -1550,40 +1665,47 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "className",
         "name": "class",
-        "kind": "string"
+        "kind": "string",
+        "help": "Class name within the file (optional when the file has one class)"
       },
       {
         "key": "fieldNames",
         "name": "field",
-        "kind": "csv"
+        "kind": "csv",
+        "help": "Field name; repeat or separate with commas (default: all fields)"
       },
       {
         "key": "generateGetters",
         "name": "getters",
         "kind": "boolean",
-        "default": "true"
+        "default": "true",
+        "help": "Generate getters"
       },
       {
         "key": "generateSetters",
         "name": "setters",
         "kind": "boolean",
-        "default": "true"
+        "default": "true",
+        "help": "Generate setters"
       },
       {
         "key": "insertionPoint",
         "name": "insertion-point",
         "kind": "string",
-        "default": "end"
+        "default": "end",
+        "help": "Where to insert: end, or a line number"
       }
     ]
   },
@@ -1600,40 +1722,47 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "className",
         "name": "class",
-        "kind": "string"
+        "kind": "string",
+        "help": "Class name within the file (optional when the file has one class)"
       },
       {
         "key": "fieldNames",
         "name": "field",
-        "kind": "csv"
+        "kind": "csv",
+        "help": "Field name; repeat or separate with commas (default: all fields)"
       },
       {
         "key": "generateToString",
         "name": "tostring",
         "kind": "boolean",
-        "default": "true"
+        "default": "true",
+        "help": "Generate toString()"
       },
       {
         "key": "generateEquals",
         "name": "equals",
         "kind": "boolean",
-        "default": "true"
+        "default": "true",
+        "help": "Generate equals()"
       },
       {
         "key": "generateHashCode",
         "name": "hashcode",
         "kind": "boolean",
-        "default": "true"
+        "default": "true",
+        "help": "Generate hashCode()"
       }
     ]
   },
@@ -1650,22 +1779,26 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "className",
         "name": "class",
-        "kind": "string"
+        "kind": "string",
+        "help": "Class name within the file (optional when the file has one class)"
       },
       {
         "key": "methodNames",
         "name": "method",
-        "kind": "csv"
+        "kind": "csv",
+        "help": "Method to implement; repeat or separate with commas (default: all unimplemented abstract methods)"
       }
     ]
   },
@@ -1682,12 +1815,14 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -1702,12 +1837,14 @@
         "name": "package",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Package whose files are organized"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -1724,17 +1861,20 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "lines",
         "name": "lines",
-        "kind": "string"
+        "kind": "string",
+        "help": "Line ranges to format (e.g. 10-20,105); default: whole file"
       }
     ]
   },
@@ -1751,17 +1891,20 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "className",
         "name": "class",
-        "kind": "string"
+        "kind": "string",
+        "help": "Class name within the file (optional when the file has one class)"
       }
     ]
   },
@@ -1778,23 +1921,27 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "className",
         "name": "class",
-        "kind": "string"
+        "kind": "string",
+        "help": "Class name within the file (optional when the file has one class)"
       },
       {
         "key": "newSource",
         "name": "source",
         "kind": "string",
-        "stdin": true
+        "stdin": true,
+        "help": "Complete member source (method, field, constructor or inner type); reads UTF-8 stdin when omitted"
       }
     ]
   },
@@ -1811,23 +1958,27 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       },
       {
         "key": "className",
         "name": "class",
-        "kind": "string"
+        "kind": "string",
+        "help": "Class name within the file (optional when the file has one class)"
       },
       {
         "key": "members",
         "name": "members",
         "kind": "string",
-        "stdin": true
+        "stdin": true,
+        "help": "Comma-separated member names (fields, methods or inner types); reads UTF-8 stdin when omitted"
       }
     ]
   },
@@ -1844,19 +1995,22 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lines",
         "name": "lines",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based line ranges to remove (e.g. 1-5,65,100-105)"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -1871,12 +2025,14 @@
         "name": "file",
         "kind": "string",
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File to reset (default: all files)"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
       }
     ]
   },
@@ -1889,12 +2045,14 @@
       {
         "key": "configuration",
         "name": "configuration",
-        "kind": "string"
+        "kind": "string",
+        "help": "Launch configuration name (omitted: list configuration names)"
       },
       {
         "key": "waitForCompletion",
         "name": "wait",
-        "kind": "flag"
+        "kind": "flag",
+        "help": "Wait for the launch to terminate and report final results"
       }
     ]
   },
@@ -1910,7 +2068,8 @@
         "kind": "strings",
         "positional": true,
         "required": true,
-        "path": true
+        "path": true,
+        "help": "File or directory to refresh; several may be given"
       }
     ]
   },
@@ -1926,7 +2085,8 @@
         "kind": "strings",
         "positional": true,
         "required": true,
-        "path": true
+        "path": true,
+        "help": "File to refresh and save; several may be given"
       }
     ]
   },
@@ -1943,19 +2103,22 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lineNumber",
         "name": "line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based line number"
       },
       {
         "key": "condition",
         "name": "condition",
-        "kind": "string"
+        "kind": "string",
+        "help": "Java boolean condition; the breakpoint suspends only when true"
       },
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"},
       {"key":"hitCount", "name":"hit-count", "kind":"integer", "min":1, "max":2147483647, "help":"Trigger after this many hits"}
@@ -1974,14 +2137,16 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lineNumber",
         "name": "line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based line number"
       },
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
@@ -1999,14 +2164,16 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lineNumber",
         "name": "line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based line number"
       },
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
@@ -2024,14 +2191,16 @@
         "positional": true,
         "required": true,
         "path": true,
-        "project_relative": true
+        "project_relative": true,
+        "help": "File path relative to the project root, or /Project/path"
       },
       {
         "key": "lineNumber",
         "name": "line",
         "kind": "integer", "max": 2147483647,
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "1-based line number"
       },
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
@@ -2063,7 +2232,8 @@
         "name": "name",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Thread name (e.g. main)"
       },
       {"key":"sessionName", "name":"session", "kind":"string", "help":"Debug session name (default: focused or first active session)"}
     ]
@@ -2079,12 +2249,14 @@
         "name": "configuration",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Launch configuration name"
       },
       {
         "key": "waitForCompletion",
         "name": "wait",
-        "kind": "flag"
+        "kind": "flag",
+        "help": "Wait for the launch to terminate and report final results"
       }
     ]
   },
@@ -2106,7 +2278,8 @@
         "name": "limit",
         "kind": "integer",
         "min": 1,
-        "max": 2147483647
+        "max": 2147483647,
+        "help": "Maximum executions to list"
       }
     ]
   },
@@ -2121,7 +2294,8 @@
         "name": "launch-id",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Exact launch ID (from launch executions or run output)"
       }
     ]
   },
@@ -2136,17 +2310,20 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Main class or test class (fully qualified)"
       },
       {
         "key": "configName",
         "name": "name",
-        "kind": "string"
+        "kind": "string",
+        "help": "Configuration name (default: derived from the class)"
       },
       {
         "key": "projectName",
         "name": "project",
-        "kind": "string"
+        "kind": "string",
+        "help": "Eclipse project containing the class"
       },
       {
         "key": "type",
@@ -2158,34 +2335,40 @@
           "junit5",
           "testng",
           "auto"
-        ]
+        ],
+        "help": "Launch type (auto: detect from the class)"
       },
       {
         "key": "programArguments",
         "name": "args",
-        "kind": "string"
+        "kind": "string",
+        "help": "Program arguments"
       },
       {
         "key": "vmArguments",
         "name": "vm-args",
-        "kind": "string"
+        "kind": "string",
+        "help": "JVM arguments"
       },
       {
         "key": "workingDirectory",
         "name": "cwd",
         "kind": "string",
-        "path": true
+        "path": true,
+        "help": "Working directory"
       },
       {
         "key": "environmentVariables",
         "name": "env",
-        "kind": "env"
+        "kind": "env",
+        "help": "Environment variable as NAME=VALUE; repeat for several"
       },
       {
         "key": "appendSystemEnvironment",
         "name": "inherit-env",
         "kind": "boolean",
-        "default": "true"
+        "default": "true",
+        "help": "Inherit the system environment in the launched process"
       },
       {
         "key": "nameConflict",
@@ -2195,7 +2378,8 @@
         "choices": [
           "error",
           "generate"
-        ]
+        ],
+        "help": "When the name exists: error, or generate a unique name"
       }
     ]
   },
@@ -2210,12 +2394,14 @@
         "name": "configuration",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Launch configuration name"
       },
       {
         "key": "includeEnvironmentValues",
         "name": "include-environment-values",
-        "kind": "flag"
+        "kind": "flag",
+        "help": "Show environment values instead of masking them"
       }
     ]
   },
@@ -2230,17 +2416,20 @@
         "name": "configuration",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Launch configuration name"
       },
       {
         "key": "variables",
         "name": "env",
-        "kind": "env"
+        "kind": "env",
+        "help": "Environment variable as NAME=VALUE; repeat for several"
       },
       {
         "key": "removeVariables",
         "name": "remove",
-        "kind": "strings"
+        "kind": "strings",
+        "help": "Environment variable name to remove; repeat for several"
       },
       {
         "key": "updateMode",
@@ -2250,12 +2439,14 @@
         "choices": [
           "merge",
           "replace"
-        ]
+        ],
+        "help": "merge with or replace the existing environment"
       },
       {
         "key": "appendSystemEnvironment",
         "name": "inherit-env",
-        "kind": "boolean"
+        "kind": "boolean",
+        "help": "Inherit the system environment in the launched process (default: unchanged)"
       }
     ]
   },
@@ -2317,7 +2508,8 @@
       {
         "key": "maxDepth",
         "name": "max-depth",
-        "kind": "integer", "max": 2147483647
+        "kind": "integer", "max": 2147483647,
+        "help": "Maximum frames to return"
       },
       {"key":"packageFilter", "name":"package-filter", "kind":"string", "help":"Only include matching packages"},
       {"key":"skipFramework", "name":"skip-framework", "kind":"boolean", "help":"Skip framework frames (plugin default: true)"}
@@ -2332,7 +2524,8 @@
       {
         "key": "stackFrameIndex",
         "name": "frame",
-        "kind": "integer", "max": 2147483647
+        "kind": "integer", "max": 2147483647,
+        "help": "Stack frame index (0: top frame)"
       }
     ]
   },
@@ -2347,12 +2540,14 @@
         "name": "expression",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Java expression evaluated in the selected frame"
       },
       {
         "key": "stackFrameIndex",
         "name": "frame",
-        "kind": "integer", "max": 2147483647
+        "kind": "integer", "max": 2147483647,
+        "help": "Stack frame index (0: top frame)"
       }
     ]
   },
@@ -2367,12 +2562,14 @@
         "name": "configuration",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Launch configuration name"
       },
       {
         "key": "waitForCompletion",
         "name": "wait",
-        "kind": "flag"
+        "kind": "flag",
+        "help": "Wait for the launch to terminate and report final results"
       }
     ]
   },
@@ -2394,7 +2591,8 @@
         "name": "class",
         "kind": "string",
         "positional": true,
-        "required": true
+        "required": true,
+        "help": "Fully qualified class name"
       }
     ]
   }

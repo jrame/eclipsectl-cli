@@ -83,8 +83,36 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
     cmd
 }
 
+fn group_about(prefix: &str) -> Option<&'static str> {
+    Some(match prefix {
+        "build" => "Build projects, run Maven and read compilation errors",
+        "code" => "Format code and read sources, Javadoc and call hierarchies",
+        "codegen" => "Generate accessors, toString/equals/hashCode and method stubs",
+        "console" => "Read Eclipse console output",
+        "coverage" => "Run launches with code coverage and read coverage results",
+        "debug" => "Debug launches: breakpoints, threads, stack frames and evaluation",
+        "debug breakpoint" => "Add, remove, enable or disable line breakpoints",
+        "editor" => "Open files in the Eclipse editor",
+        "java" => "Read and edit Java class members and lines",
+        "launch" => "Create, inspect and monitor launch configurations and executions",
+        "maven" => "Inspect Maven projects",
+        "problems" => "List problem markers and apply Quick Fixes",
+        "project" => "Create, import and inspect workspace projects",
+        "refactor" => "Rename, move, extract and inline Java elements, with optional previews",
+        "refresh" => "Refresh or save workspace resources",
+        "search" => "Search text, files, types, references and hierarchies",
+        "source" => "Organize imports and format source files",
+        "test" => "Run JUnit tests and read their results",
+        "workspace" => "Inspect and wait for the Eclipse workspace",
+        _ => return None,
+    })
+}
+
 fn branch(prefix: &str, name: &str) -> Command {
-    let cmd = Command::new(name.to_owned());
+    let mut cmd = Command::new(name.to_owned());
+    if let Some(about) = group_about(prefix) {
+        cmd = cmd.about(about);
+    }
     if let Some(op) = inventory().iter().find(|op| op.command == prefix) {
         return add_args(cmd.about(op.description.clone()), op);
     }
@@ -128,20 +156,22 @@ pub fn command() -> Command {
                 .short('v')
                 .global(true)
                 .action(ArgAction::SetTrue)
-                .conflicts_with("quiet"),
+                .conflicts_with("quiet")
+                .help("Log debug details to stderr"),
         )
         .arg(
             Arg::new("quiet")
                 .long("quiet")
                 .short('q')
                 .global(true)
-                .action(ArgAction::SetTrue),
+                .action(ArgAction::SetTrue)
+                .help("Suppress log messages on stderr"),
         )
         .arg(
             Arg::new("eclipse-url")
                 .long("eclipse-url")
                 .global(true)
-                .help("Eclipse HTTP base URL"),
+                .help("Eclipse HTTP base URL (env: ECLIPSE_URL; default: http://localhost:8124)"),
         )
         .arg(
             Arg::new("bearer-token")
@@ -153,13 +183,15 @@ pub fn command() -> Command {
             Arg::new("connect-timeout")
                 .long("connect-timeout")
                 .global(true)
-                .value_parser(clap::value_parser!(u64).range(1..=86400)),
+                .value_parser(clap::value_parser!(u64).range(1..=86400))
+                .help("Connection timeout in seconds, 1..86400 (env: ECLIPSE_CONNECT_TIMEOUT; default: 30)"),
         )
         .arg(
             Arg::new("operation-timeout")
                 .long("operation-timeout")
                 .global(true)
-                .value_parser(clap::value_parser!(u64).range(1..=86400)),
+                .value_parser(clap::value_parser!(u64).range(1..=86400))
+                .help("Operation timeout in seconds, 1..86400 (env: ECLIPSE_OPERATION_TIMEOUT; default: 300)"),
         )
         .subcommand(
             Command::new("doctor")
@@ -172,9 +204,14 @@ pub fn command() -> Command {
                 .subcommands([
                     Command::new("install")
                         .about("Install the Eclipse skill and hooks in a project")
-                        .arg(Arg::new("client").required(true).value_parser(
-                            PossibleValuesParser::new(["claude", "opencode", "codex", "all"]),
-                        ))
+                        .arg(
+                            Arg::new("client")
+                                .required(true)
+                                .value_parser(PossibleValuesParser::new([
+                                    "claude", "opencode", "codex", "all",
+                                ]))
+                                .help("Coding agent to configure"),
+                        )
                         .arg(
                             Arg::new("project-dir")
                                 .long("project-dir")
@@ -190,26 +227,31 @@ pub fn command() -> Command {
                 .about("Manage the local persistent MCP daemon")
                 .subcommand_required(true)
                 .subcommands([
-                    Command::new("status"),
-                    Command::new("stop"),
-                    Command::new("restart"),
+                    Command::new("status").about("Show whether the daemon is running"),
+                    Command::new("stop").about("Stop the daemon"),
+                    Command::new("restart").about("Restart the daemon"),
                     Command::new("serve").hide(true),
                 ]),
         )
         .subcommand(
-            Command::new("config").subcommand_required(true).subcommand(
+            Command::new("config")
+                .about("Manage eclipsectl configuration files")
+                .subcommand_required(true)
+                .subcommand(
                 Command::new("migrate")
                     .about("Convert legacy JSON configuration to TOML, without overwriting")
                     .arg(
                         Arg::new("from")
                             .long("from")
                             .required(true)
+                            .help("Legacy JSON configuration file")
                             .value_parser(clap::value_parser!(std::path::PathBuf)),
                     )
                     .arg(
                         Arg::new("to")
                             .long("to")
                             .required(true)
+                            .help("TOML file to create (must not exist)")
                             .value_parser(clap::value_parser!(std::path::PathBuf)),
                     ),
             ),

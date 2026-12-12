@@ -43,6 +43,36 @@ fn inventory_and_help_are_complete_and_unambiguous() {
 }
 
 #[test]
+fn every_visible_command_and_argument_has_help_text() {
+    fn walk(cmd: &clap::Command, path: &str, missing: &mut Vec<String>) {
+        for arg in cmd.get_arguments() {
+            let id = arg.get_id().as_str();
+            if arg.is_hide_set() || id == "help" || id == "version" {
+                continue;
+            }
+            let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
+            // A bare MCP wire key (e.g. "configName") is not a description.
+            if help.trim().is_empty() || !help.contains(' ') && help != "Print help" {
+                missing.push(format!("{path} --{id}: {help:?}"));
+            }
+        }
+        for sub in cmd.get_subcommands() {
+            if sub.is_hide_set() || sub.get_name() == "help" {
+                continue;
+            }
+            let sub_path = format!("{path} {}", sub.get_name());
+            if sub.get_about().is_none() {
+                missing.push(format!("{sub_path}: no about"));
+            }
+            walk(sub, &sub_path, missing);
+        }
+    }
+    let mut missing = Vec::new();
+    walk(&cli::command(), "eclipsectl", &mut missing);
+    assert!(missing.is_empty(), "missing help:\n{}", missing.join("\n"));
+}
+
+#[test]
 fn config_priority_is_per_field_and_defaults_are_stable() {
     let user = Settings {
         eclipse_url: Some("http://user:8765".into()),
