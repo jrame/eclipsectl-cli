@@ -322,8 +322,7 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true,
-        "help": "Eclipse project name"
+        "help": "Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"
       },
       {
         "key": "packageName",
@@ -331,7 +330,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "help": "Package containing the tests"
+        "help": "Fully qualified package containing the tests"
       },
       {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
     ]
@@ -347,8 +346,7 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true,
-        "help": "Eclipse project name"
+        "help": "Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"
       },
       {
         "key": "className",
@@ -372,8 +370,7 @@
         "name": "project",
         "kind": "string",
         "positional": true,
-        "required": true,
-        "help": "Eclipse project name"
+        "help": "Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"
       },
       {
         "key": "className",

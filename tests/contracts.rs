@@ -374,3 +374,71 @@ fn wire_types_match_plugin_schemas_without_losing_typed_cli_values() {
     assert_eq!(wire["appendSystemEnvironment"], false);
     assert_eq!(wire["variables"], json!({}));
 }
+
+#[test]
+fn group_help_shows_the_syntax_of_every_subcommand() {
+    for op in operations::inventory() {
+        let words: Vec<&str> = op.command.split(' ').collect();
+        if words.len() < 2 {
+            continue;
+        }
+        let mut group = cli::command();
+        for word in &words[..words.len() - 1] {
+            group = group.find_subcommand(word).unwrap().clone();
+        }
+        let help = group.render_long_help().to_string();
+        assert!(
+            help.contains(&cli::synopsis(op)),
+            "`{}` help lacks the syntax of `{}`",
+            words[..words.len() - 1].join(" "),
+            op.command
+        );
+    }
+}
+
+#[test]
+fn test_targets_take_an_optional_leading_project() {
+    let without = call(&["eclipsectl", "test", "class", "MainTest"]);
+    assert_eq!(
+        Value::Object(without.arguments),
+        json!({"className": "MainTest"})
+    );
+    let qualified = call(&["eclipsectl", "test", "method", "com.x.MainTest", "run"]);
+    assert_eq!(
+        Value::Object(qualified.arguments),
+        json!({"className": "com.x.MainTest", "methodName": "run"})
+    );
+    let legacy = call(&[
+        "eclipsectl",
+        "test",
+        "method",
+        "app",
+        "com.x.MainTest",
+        "run",
+    ]);
+    assert_eq!(
+        Value::Object(legacy.arguments),
+        json!({"projectName": "app", "className": "com.x.MainTest", "methodName": "run"})
+    );
+    let package = call(&["eclipsectl", "test", "package", "com.x"]);
+    assert_eq!(
+        Value::Object(package.arguments),
+        json!({"packageName": "com.x"})
+    );
+    for (argv, missing) in [
+        (&["eclipsectl", "test", "class"][..], "<class>"),
+        (
+            &["eclipsectl", "test", "method", "MainTest"][..],
+            "Missing required arguments: <method>",
+        ),
+    ] {
+        let matches = cli::command().try_get_matches_from(argv).unwrap();
+        let (name, args) = cli::selected(&matches);
+        let error = operations::find(&name)
+            .unwrap()
+            .call(args, Path::new(r"C:\work"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(missing), "{error}");
+    }
+}

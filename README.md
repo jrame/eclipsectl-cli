@@ -70,7 +70,7 @@ The old `timeout` becomes `connect_timeout`; operation timeout defaults to 300 s
 eclipsectl project list
 eclipsectl workspace info --json
 eclipsectl build maven example clean test
-eclipsectl test class example com.example.MainTest
+eclipsectl test class com.example.MainTest
 eclipsectl editor open 'B:\dev\example\src\Main.java' --line 12
 eclipsectl search text TODO --pattern-file '*.java'
 eclipsectl source format src/Main.java --project example

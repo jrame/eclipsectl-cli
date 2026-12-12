@@ -82,9 +82,10 @@ eclipsectl build eclipse --project MyApp             # Compile saved Eclipse res
 eclipsectl build maven MyApp clean test
 eclipsectl build errors --project MyApp
 eclipsectl test all --project MyApp
-eclipsectl test package MyApp com.example
-eclipsectl test class MyApp com.example.MainTest
-eclipsectl test method MyApp com.example.MainTest testMain
+eclipsectl test package com.example                  # Project optional: searched across the workspace
+eclipsectl test class MainTest                        # Simple or fully qualified class name
+eclipsectl test method com.example.MainTest testMain
+eclipsectl test class MyApp MainTest                  # Leading project disambiguates duplicate names
 ```
 
 ### Maven

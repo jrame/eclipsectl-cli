@@ -32,9 +32,9 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl build errors [--project <project>] [--severity <severity>] [--max <max>]` | `eclipse-ide` | `getCompilationErrors` |
 | `eclipsectl build wait [--timeout <seconds>] [--poll-interval <ms>]` | `eclipse-ide` | `getWorkspaceState` (polled) |
 | `eclipsectl test all [--project <project>] [--timeout <seconds>]` | `eclipse-ide` | `runAllTests` |
-| `eclipsectl test package <project> <package> [--timeout <seconds>]` | `eclipse-ide` | `runPackageTests` |
-| `eclipsectl test class <project> <class> [--timeout <seconds>]` | `eclipse-ide` | `runClassTests` |
-| `eclipsectl test method <project> <class> <method> [--timeout <seconds>]` | `eclipse-ide` | `runTestMethod` |
+| `eclipsectl test package [project] <package> [--timeout <seconds>]` | `eclipse-ide` | `runPackageTests` |
+| `eclipsectl test class [project] <class> [--timeout <seconds>]` | `eclipse-ide` | `runClassTests` |
+| `eclipsectl test method [project] <class> <method> [--timeout <seconds>]` | `eclipse-ide` | `runTestMethod` |
 | `eclipsectl test sessions [--limit <count>]` | `eclipse-ide` | `listTestSessions` |
 | `eclipsectl test results <session-id> [--max-failures <count>]` | `eclipse-ide` | `getTestSession` |
 | `eclipsectl editor current` | `eclipse-ide` | `getCurrentlyOpenedFile` |
@@ -133,6 +133,12 @@ selection is exclusive with named selectors. All forms accept `--project` and
 `--preview true|false`. Named selection requires the updated plugin and refuses
 ambiguous files or variable bindings. This tool sends offsets and lines as JSON
 integers.
+
+`test package`, `test class` and `test method` take an optional leading project.
+Without it, the plugin searches the open Java projects for a source class (simple
+or fully qualified name) or package and reports ambiguous matches with their
+projects; pass the project to choose one. Omitting the project requires the
+updated plugin; older plugins reject the call because they require `projectName`.
 
 Former Python `refresh_file` and `refresh_workspace` wrapper handlers returned placeholder messages. Use `refresh workspace <paths...>` for actual Eclipse refresh. The `formatCode` and `problems` route aliases are replaced by `formatFile` and `getCompilationErrors`, matching the former client.
 

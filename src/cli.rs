@@ -10,15 +10,20 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
             "Examples:\n  eclipsectl refactor rename-variable FooTest str strSuper --line 8\n  eclipsectl refactor rename-variable FooTest str strSuper --method testFoo\n  eclipsectl refactor rename-variable FooTest str strSuper --method testFoo --line 8\n  eclipsectl refactor rename-variable src/FooTest.java strSuper --offset 180\nLegacy syntax: eclipsectl refactor rename-variable src/FooTest.java 180 strSuper",
         );
     }
+    // `[project] <class> <method>`: clap cannot skip a leading optional positional, so all
+    // are optional here and Operation::call assigns them and reports missing ones.
+    let shifted = op.leading_optional_positionals().is_some();
+    if shifted {
+        cmd = cmd.override_usage(synopsis(op));
+    }
     for spec in &op.args {
-        let mut arg =
-            Arg::new(spec.name.clone())
-                .required(spec.required)
-                .help(if spec.help.is_empty() {
-                    spec.key.clone()
-                } else {
-                    spec.help.clone()
-                });
+        let mut arg = Arg::new(spec.name.clone())
+            .required(spec.required && !(shifted && spec.positional))
+            .help(if spec.help.is_empty() {
+                spec.key.clone()
+            } else {
+                spec.help.clone()
+            });
         if !spec.positional {
             arg = arg.long(spec.name.clone());
         }
@@ -108,6 +113,34 @@ fn group_about(prefix: &str) -> Option<&'static str> {
     })
 }
 
+/// One-line syntax of an operation, generated from the same catalog as its parser.
+pub fn synopsis(op: &Operation) -> String {
+    let mut parts = vec![format!("eclipsectl {}", op.command)];
+    for spec in &op.args {
+        let repeated = matches!(spec.kind, ArgKind::Strings | ArgKind::Csv | ArgKind::Env);
+        let more = if repeated { "..." } else { "" };
+        let value = if !spec.choices.is_empty() {
+            format!("<{}>", spec.choices.join("|"))
+        } else if spec.kind == ArgKind::Boolean {
+            "<true|false>".to_owned()
+        } else {
+            format!("<{}>", spec.name)
+        };
+        parts.push(match (spec.positional, spec.kind) {
+            (true, _) if spec.required => format!("{value}{more}"),
+            (true, _) => format!("[{}]{more}", spec.name),
+            (false, ArgKind::Switch) if spec.required => format!("--{}", spec.name),
+            (false, ArgKind::Switch | ArgKind::Flag) => format!("[--{}]", spec.name),
+            (false, _) if spec.required => format!("--{} {value}{more}", spec.name),
+            (false, _) => format!("[--{} {value}]{more}", spec.name),
+        });
+    }
+    if op.command == "launch env" {
+        parts.extend(["[--clear]".into(), "[--replace]".into()]);
+    }
+    parts.join(" ")
+}
+
 fn branch(prefix: &str, name: &str) -> Command {
     let mut cmd = Command::new(name.to_owned());
     if let Some(about) = group_about(prefix) {
@@ -128,6 +161,17 @@ fn branch(prefix: &str, name: &str) -> Command {
         }
     }
     let mut cmd = cmd.subcommand_required(true).arg_required_else_help(true);
+    if !prefix.is_empty() {
+        let lines: Vec<String> = inventory()
+            .iter()
+            .filter(|op| op.command.starts_with(&format!("{prefix} ")))
+            .map(|op| format!("  {}", synopsis(op)))
+            .collect();
+        cmd = cmd.after_help(format!(
+            "Syntax (<required>, [optional], ... repeatable):\n{}",
+            lines.join("\n")
+        ));
+    }
     for child in children {
         let path = if prefix.is_empty() {
             child.into()
@@ -143,6 +187,9 @@ pub fn command() -> Command {
     branch("", "eclipsectl")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Control Eclipse IDE from Windows and WSL")
+        .after_help(
+            "Run `eclipsectl <command> --help` to list a group's commands with their full syntax.",
+        )
         .arg(
             Arg::new("json")
                 .long("json")

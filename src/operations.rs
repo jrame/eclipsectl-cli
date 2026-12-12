@@ -5,6 +5,7 @@ use clap::ArgMatches;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
+    collections::HashMap,
     io::{IsTerminal, Read},
     path::Path,
     sync::OnceLock,
@@ -198,17 +199,61 @@ impl Operation {
         Ok(output)
     }
 
+    /// Positionals shaped `[optional] <required> <required>...`, all single-valued.
+    /// Clap fills positionals left to right, so the CLI declares them all optional and
+    /// `call` moves the values right when the leading optional one was omitted.
+    pub fn leading_optional_positionals(&self) -> Option<Vec<&Argument>> {
+        let positionals: Vec<&Argument> = self.args.iter().filter(|a| a.positional).collect();
+        let single =
+            |a: &&Argument| !matches!(a.kind, ArgKind::Strings | ArgKind::Csv | ArgKind::Env);
+        (positionals.len() >= 2
+            && !positionals[0].required
+            && positionals[1..].iter().all(|a| a.required)
+            && positionals.iter().all(single))
+        .then_some(positionals)
+    }
+
+    fn shifted_positionals(&self, matches: &ArgMatches) -> Result<Option<HashMap<String, String>>> {
+        let Some(positionals) = self.leading_optional_positionals() else {
+            return Ok(None);
+        };
+        let given: Vec<String> = positionals
+            .iter()
+            .filter_map(|a| matches.get_one::<String>(&a.name).cloned())
+            .collect();
+        let targets = match given.len() {
+            n if n == positionals.len() => &positionals[..],
+            n if n == positionals.len() - 1 => &positionals[1..],
+            _ => {
+                let missing = positionals[1..]
+                    .iter()
+                    .skip(given.len())
+                    .map(|a| format!("<{}>", a.name))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                bail!("Missing required arguments: {missing}");
+            }
+        };
+        Ok(Some(
+            targets.iter().map(|a| a.name.clone()).zip(given).collect(),
+        ))
+    }
+
     pub fn call(&self, matches: &ArgMatches, cwd: &Path) -> Result<Call> {
         let mut arguments = Map::new();
+        let shifted = self.shifted_positionals(matches)?;
         for arg in &self.args {
             if arg.kind == ArgKind::Switch {
                 arguments.insert(arg.key.clone(), Value::from(matches.get_flag(&arg.name)));
                 continue;
             }
-            let values: Vec<String> = matches
-                .get_many::<String>(&arg.name)
-                .map(|v| v.cloned().collect())
-                .unwrap_or_default();
+            let values: Vec<String> = match (&shifted, arg.positional) {
+                (Some(map), true) => map.get(&arg.name).cloned().into_iter().collect(),
+                _ => matches
+                    .get_many::<String>(&arg.name)
+                    .map(|v| v.cloned().collect())
+                    .unwrap_or_default(),
+            };
             let mut value = if values.is_empty() {
                 None
             } else {
