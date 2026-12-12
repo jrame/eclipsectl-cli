@@ -86,6 +86,8 @@ eclipsectl test package com.example                  # Project optional: searche
 eclipsectl test class MainTest                        # Simple or fully qualified class name
 eclipsectl test method com.example.MainTest testMain
 eclipsectl test class MyApp MainTest                  # Leading project disambiguates duplicate names
+eclipsectl test class OrderTest,PaymentTest          # TestNG: dependsOnGroups/dependsOnMethods classes are added automatically
+eclipsectl test method MainTest testMain --debug      # Debug mode: breakpoints suspend the test
 ```
 
 ### Maven

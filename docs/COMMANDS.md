@@ -32,9 +32,9 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl build errors [--project <project>] [--severity <severity>] [--max <max>]` | `eclipse-ide` | `getCompilationErrors` |
 | `eclipsectl build wait [--timeout <seconds>] [--poll-interval <ms>]` | `eclipse-ide` | `getWorkspaceState` (polled) |
 | `eclipsectl test all [--project <project>] [--timeout <seconds>]` | `eclipse-ide` | `runAllTests` |
-| `eclipsectl test package [project] <package> [--timeout <seconds>]` | `eclipse-ide` | `runPackageTests` |
-| `eclipsectl test class [project] <class> [--timeout <seconds>]` | `eclipse-ide` | `runClassTests` |
-| `eclipsectl test method [project] <class> <method> [--timeout <seconds>]` | `eclipse-ide` | `runTestMethod` |
+| `eclipsectl test package [project] <package> [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug]` | `eclipse-ide` | `runPackageTests` |
+| `eclipsectl test class [project] <class>[,<class>...] [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug]` | `eclipse-ide` | `runClassTests` |
+| `eclipsectl test method [project] <class> <method> [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug]` | `eclipse-ide` | `runTestMethod` |
 | `eclipsectl test sessions [--limit <count>]` | `eclipse-ide` | `listTestSessions` |
 | `eclipsectl test results <session-id> [--max-failures <count>]` | `eclipse-ide` | `getTestSession` |
 | `eclipsectl editor current` | `eclipse-ide` | `getCurrentlyOpenedFile` |
@@ -139,6 +139,17 @@ Without it, the plugin searches the open Java projects for a source class (simpl
 or fully qualified name) or package and reports ambiguous matches with their
 projects; pass the project to choose one. Omitting the project requires the
 updated plugin; older plugins reject the call because they require `projectName`.
+
+The `test` commands create a temporary launch configuration themselves. `--type auto`
+(the default) detects JUnit 4, JUnit 5 or TestNG from annotations and imports; a
+package mixing frameworks needs an explicit `--type`. For TestNG, the plugin reads
+`groups`, `dependsOnGroups` (regular expressions included) and `dependsOnMethods`
+in the project's sources, including String constants, and adds the required classes
+(`test class`, `test package`) or methods (`test method`) transitively; the result
+lists what was added and why, and warns about unresolved groups. `test class` accepts
+several comma-separated TestNG classes; JUnit runs one class. `--debug` launches in
+debug mode so breakpoints suspend the tests. TestNG runs report the exit code and the
+TestNG view counters when that view is open; `test results` reads JUnit sessions only.
 
 Former Python `refresh_file` and `refresh_workspace` wrapper handlers returned placeholder messages. Use `refresh workspace <paths...>` for actual Eclipse refresh. The `formatCode` and `problems` route aliases are replaced by `formatFile` and `getCompilationErrors`, matching the former client.
 

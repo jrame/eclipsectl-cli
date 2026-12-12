@@ -442,3 +442,30 @@ fn test_targets_take_an_optional_leading_project() {
         assert!(error.contains(missing), "{error}");
     }
 }
+
+#[test]
+fn test_type_and_debug_are_sent_only_when_given() {
+    let plain = call(&["eclipsectl", "test", "class", "OrderTest,PaymentTest"]);
+    assert_eq!(
+        Value::Object(plain.arguments),
+        json!({"className": "OrderTest,PaymentTest"})
+    );
+    let forced = call(&[
+        "eclipsectl",
+        "test",
+        "method",
+        "MainTest",
+        "run",
+        "--type",
+        "testng",
+        "--debug",
+    ]);
+    let wire = operations::find("test method")
+        .unwrap()
+        .wire_arguments(&forced.arguments)
+        .unwrap();
+    assert_eq!(
+        Value::Object(wire),
+        json!({"className": "MainTest", "methodName": "run", "type": "testng", "debug": true})
+    );
+}

@@ -305,7 +305,7 @@
     "command": "test all",
     "tool": "runAllTests",
     "server": "eclipse-ide",
-    "description": "Run all tests in workspace.",
+    "description": "Run all JUnit tests in the workspace or a project.",
     "args": [
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"},
       {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
@@ -315,7 +315,7 @@
     "command": "test package",
     "tool": "runPackageTests",
     "server": "eclipse-ide",
-    "description": "Run tests for a package.",
+    "description": "Run the JUnit or TestNG tests of a package (framework auto-detected).",
     "args": [
       {
         "key": "projectName",
@@ -332,14 +332,16 @@
         "required": true,
         "help": "Fully qualified package containing the tests"
       },
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
+      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"},
+      {"key":"type", "name":"type", "kind":"string", "choices":["auto","junit4","junit5","testng"], "help":"Test framework (default: auto, detected from annotations and imports); TestNG runs add the classes and methods required by dependsOnGroups/dependsOnMethods"},
+      {"key":"debug", "name":"debug", "kind":"flag", "help":"Launch in debug mode so breakpoints suspend the tests"}
     ]
   },
   {
     "command": "test class",
     "tool": "runClassTests",
     "server": "eclipse-ide",
-    "description": "Run tests for a class.",
+    "description": "Run JUnit or TestNG test classes; TestNG dependencies are added automatically.",
     "args": [
       {
         "key": "projectName",
@@ -354,16 +356,18 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "help": "Test class name (simple or fully qualified)"
+        "help": "Test class name (simple or fully qualified); several comma-separated TestNG classes are run together"
       },
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
+      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"},
+      {"key":"type", "name":"type", "kind":"string", "choices":["auto","junit4","junit5","testng"], "help":"Test framework (default: auto, detected from annotations and imports); TestNG runs add the classes and methods required by dependsOnGroups/dependsOnMethods"},
+      {"key":"debug", "name":"debug", "kind":"flag", "help":"Launch in debug mode so breakpoints suspend the tests"}
     ]
   },
   {
     "command": "test method",
     "tool": "runTestMethod",
     "server": "eclipse-ide",
-    "description": "Run a specific test method.",
+    "description": "Run one JUnit or TestNG test method; TestNG dependencies are added automatically.",
     "args": [
       {
         "key": "projectName",
@@ -388,7 +392,9 @@
         "required": true,
         "help": "Test method name"
       },
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
+      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"},
+      {"key":"type", "name":"type", "kind":"string", "choices":["auto","junit4","junit5","testng"], "help":"Test framework (default: auto, detected from annotations and imports); TestNG runs add the classes and methods required by dependsOnGroups/dependsOnMethods"},
+      {"key":"debug", "name":"debug", "kind":"flag", "help":"Launch in debug mode so breakpoints suspend the tests"}
     ]
   },
   {

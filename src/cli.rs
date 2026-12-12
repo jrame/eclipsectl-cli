@@ -107,7 +107,9 @@ fn group_about(prefix: &str) -> Option<&'static str> {
         "refresh" => "Refresh or save workspace resources",
         "search" => "Search text, files, types, references and hierarchies",
         "source" => "Organize imports and format source files",
-        "test" => "Run JUnit tests and read their results",
+        "test" => {
+            "Run JUnit and TestNG tests (framework and TestNG dependencies detected) and read results"
+        }
         "workspace" => "Inspect and wait for the Eclipse workspace",
         _ => return None,
     })
