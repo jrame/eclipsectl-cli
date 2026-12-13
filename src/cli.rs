@@ -3,6 +3,7 @@ use crate::{
     operations::{ArgKind, Operation, inventory},
 };
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::PossibleValuesParser};
+use std::ffi::OsString;
 
 fn add_args(mut cmd: Command, op: &Operation) -> Command {
     if op.command == "refactor rename-variable" {
@@ -46,18 +47,17 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
                 .value_parser(PossibleValuesParser::new(["true", "false"]));
         } else if spec.kind == ArgKind::Boolean {
             arg = arg.value_parser(PossibleValuesParser::new(["true", "false"]));
-        } else if spec.kind == ArgKind::Integer {
+        } else if spec.kind == ArgKind::Integer || spec.is_bounded_integer_string() {
             use clap::builder::TypedValueParser;
-            let min = spec.min.unwrap_or(0);
-            let max = spec.max.unwrap_or(u64::MAX);
+            let range = spec.integer_range();
             arg = arg.value_parser(clap::builder::StringValueParser::new().try_map(move |s| {
                 let number = s
                     .parse::<u64>()
                     .map_err(|_| "Expected a nonnegative integer")?;
-                if number < min || number > max {
-                    return Err("Integer is outside the allowed range");
+                if !range.contains(&number) {
+                    return Err(format!("Expected an integer in {range:?}"));
                 }
-                Ok::<_, &'static str>(s)
+                Ok::<_, String>(s)
             }));
         } else if !spec.choices.is_empty() {
             arg = arg
@@ -82,7 +82,8 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
                 Arg::new("replace")
                     .long("replace")
                     .action(ArgAction::SetTrue)
-                    .help("Replace rather than merge the environment"),
+                    .conflicts_with("mode")
+                    .help("Shortcut for --mode replace; conflicts with --mode"),
             );
     }
     cmd
@@ -119,6 +120,10 @@ fn group_about(prefix: &str) -> Option<&'static str> {
 pub fn synopsis(op: &Operation) -> String {
     let mut parts = vec![format!("eclipsectl {}", op.command)];
     for spec in &op.args {
+        if op.command == "launch env" && spec.name == "mode" {
+            parts.push("[--mode <merge|replace> | --replace]".into());
+            continue;
+        }
         let repeated = matches!(spec.kind, ArgKind::Strings | ArgKind::Csv | ArgKind::Env);
         let more = if repeated { "..." } else { "" };
         let value = if !spec.choices.is_empty() {
@@ -132,13 +137,14 @@ pub fn synopsis(op: &Operation) -> String {
             (true, _) if spec.required => format!("{value}{more}"),
             (true, _) => format!("[{}]{more}", spec.name),
             (false, ArgKind::Switch) if spec.required => format!("--{}", spec.name),
-            (false, ArgKind::Switch | ArgKind::Flag) => format!("[--{}]", spec.name),
+            (false, ArgKind::Switch) => format!("[--{}]", spec.name),
+            (false, ArgKind::Flag) => format!("[--{}[=<true|false>]]", spec.name),
             (false, _) if spec.required => format!("--{} {value}{more}", spec.name),
             (false, _) => format!("[--{} {value}]{more}", spec.name),
         });
     }
     if op.command == "launch env" {
-        parts.extend(["[--clear]".into(), "[--replace]".into()]);
+        parts.push("[--clear]".into());
     }
     parts.join(" ")
 }
@@ -183,6 +189,29 @@ fn branch(prefix: &str, name: &str) -> Command {
         cmd = cmd.subcommand(branch(&path, child));
     }
     cmd
+}
+
+pub fn parse(raw: Vec<OsString>) -> Result<ArgMatches, clap::Error> {
+    let matches = command().try_get_matches_from(&raw)?;
+    let (name, _) = selected(&matches);
+    // Clap leaves a space-separated value after an equals-only flag as a positional.
+    // Check the original tokens before assigning the optional leading test project.
+    if matches!(name.as_str(), "test package" | "test class" | "test method")
+        && raw[1..]
+            .split(|arg| arg == "--")
+            .next()
+            .is_some_and(|options| {
+                options
+                    .windows(2)
+                    .any(|pair| pair[0] == "--debug" && (pair[1] == "true" || pair[1] == "false"))
+            })
+    {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::NoEquals,
+            "Use --debug, --debug=true or --debug=false for test debugging.",
+        ));
+    }
+    Ok(matches)
 }
 
 pub fn command() -> Command {

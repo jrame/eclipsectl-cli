@@ -90,11 +90,49 @@ async fn help_version_and_invalid_arguments_do_not_start_daemon() {
         vec!["workspace", "wait", "--json"],
         vec!["debug", "wait", "--json"],
         vec!["build", "wait", "--timeout", "0", "--json"],
+        vec![
+            "launch",
+            "env",
+            "Demo",
+            "--mode",
+            "merge",
+            "--replace",
+            "--clear",
+            "--json",
+        ],
+        vec![
+            "launch", "env", "Demo", "--mode", "merge", "--clear", "--json",
+        ],
+        vec!["test", "class", "FooTest", "--debug", "false", "--json"],
+        vec![
+            "test",
+            "package",
+            "--debug",
+            "true",
+            "com.example",
+            "--json",
+        ],
+        vec![
+            "test", "method", "FooTest", "--debug", "false", "run", "--json",
+        ],
+        vec!["editor", "open", "Main.java", "--line", "0", "--json"],
+        vec![
+            "problems",
+            "quickfixes",
+            "Main.java",
+            "--line",
+            "0",
+            "--json",
+        ],
+        vec!["problems", "apply-fix", "Main.java", "1", "0", "--json"],
+        vec!["debug", "breakpoint", "add", "Main.java", "0", "--json"],
+        vec!["java", "remove-lines", "Main.java", "0-2", "--json"],
     ] {
         let output = sandbox.command().args(args).output().await.unwrap();
         assert_eq!(output.status.code(), Some(2));
         let error: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(error["error"]["code"], "invalid_arguments");
+        assert!(!sandbox.runtime_dir().exists());
     }
     assert!(!sandbox.dir.path().join("run").exists());
     let output = sandbox
@@ -111,6 +149,71 @@ async fn help_version_and_invalid_arguments_do_not_start_daemon() {
         false
     );
     assert!(!sandbox.dir.path().join("run").exists());
+}
+
+#[tokio::test]
+async fn explicit_argument_forms_reach_the_mock_plugin() {
+    use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::post};
+    use serde_json::json;
+
+    let app = Router::new().route("/mcp/{server}", post(|Json(request): Json<Value>| async move {
+        let result = match request["method"].as_str().unwrap() {
+            "initialize" => json!({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"arguments-mock","version":"1"}}),
+            "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
+            "tools/call" => json!({"content":[],"structuredContent":request["params"]["arguments"]}),
+            method => panic!("unexpected method: {method}"),
+        };
+        Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).into_response()
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let sandbox = Sandbox::new();
+    for (mut argv, expected) in [
+        (
+            vec!["launch", "env", "Demo", "--replace"],
+            json!({"configName":"Demo","updateMode":"replace"}),
+        ),
+        (
+            vec![
+                "launch",
+                "env",
+                "Demo",
+                "--mode",
+                "replace",
+                "--clear",
+                "--inherit-env",
+                "false",
+            ],
+            json!({"configName":"Demo","updateMode":"replace","variables":{},"appendSystemEnvironment":false}),
+        ),
+        (
+            vec!["test", "class", "--debug", "FooTest"],
+            json!({"className":"FooTest","debug":true}),
+        ),
+        (
+            vec!["test", "method", "app", "FooTest", "--debug=false", "run"],
+            json!({"projectName":"app","className":"FooTest","methodName":"run","debug":false}),
+        ),
+        (
+            vec!["problems", "quickfixes", "Main.java", "--line", "1"],
+            json!({"filePath":"Main.java","lineNumber":"1"}),
+        ),
+    ] {
+        argv.extend([
+            "--eclipse-url",
+            &url,
+            "--connect-timeout",
+            "2",
+            "--operation-timeout",
+            "2",
+        ]);
+        let response = sandbox.json(&argv).await;
+        assert_eq!(response["result"]["structuredContent"], expected);
+    }
+    server.abort();
 }
 
 #[tokio::test]

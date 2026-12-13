@@ -10,7 +10,7 @@ use std::{path::PathBuf, time::Duration};
 fn main() {
     let raw: Vec<_> = std::env::args_os().collect();
     let json_output = raw.iter().any(|a| a == "--json");
-    let matches = match cli::command().try_get_matches_from(raw) {
+    let matches = match cli::parse(raw) {
         Ok(matches) => matches,
         Err(error) => {
             if matches!(

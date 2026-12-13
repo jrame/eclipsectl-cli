@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use std::{
     collections::HashMap,
     io::{IsTerminal, Read},
+    ops::RangeInclusive,
     path::Path,
     sync::OnceLock,
 };
@@ -105,6 +106,16 @@ pub struct Argument {
     pub local: bool,
     pub min: Option<u64>,
     pub max: Option<u64>,
+}
+
+impl Argument {
+    pub fn is_bounded_integer_string(&self) -> bool {
+        self.kind == ArgKind::String && (self.min.is_some() || self.max.is_some())
+    }
+
+    pub fn integer_range(&self) -> RangeInclusive<u64> {
+        self.min.unwrap_or(0)..=self.max.unwrap_or(u64::MAX)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,11 +375,15 @@ impl Operation {
                 if !valid {
                     bail!("Invalid value type for {}", arg.name);
                 }
-                if let Some(number) = v.as_u64()
-                    && (arg.min.is_some_and(|min| number < min)
-                        || arg.max.is_some_and(|max| number > max))
-                {
-                    bail!("Value out of range for {}", arg.name);
+                if arg.kind == ArgKind::Integer || arg.is_bounded_integer_string() {
+                    let number = v.as_u64().or_else(|| v.as_str()?.parse().ok());
+                    if !number.is_some_and(|number| arg.integer_range().contains(&number)) {
+                        bail!(
+                            "Expected an integer in {:?} for {}",
+                            arg.integer_range(),
+                            arg.name
+                        );
+                    }
                 }
                 if !arg.choices.is_empty()
                     && !arg.choices.iter().any(|s| Some(s.as_str()) == v.as_str())

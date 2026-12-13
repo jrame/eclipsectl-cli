@@ -477,7 +477,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "help": "1-based line to reveal"
       },
       {
@@ -813,7 +813,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "string",
+        "kind": "string", "min": 1, "max": 2147483647,
         "help": "Only problems on this 1-based line"
       },
       {
@@ -843,7 +843,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "1-based line of the problem"
@@ -851,7 +851,7 @@
       {
         "key": "fixIndex",
         "name": "index",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "1-based Quick Fix index from problems quickfixes"
@@ -1122,7 +1122,7 @@
       {
         "key": "startLine",
         "name": "start-line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "First line to extract (1-based, inclusive)"
@@ -1130,7 +1130,7 @@
       {
         "key": "endLine",
         "name": "end-line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "Last line to extract (1-based, inclusive)"
@@ -2112,7 +2112,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "1-based line number"
@@ -2146,7 +2146,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "1-based line number"
@@ -2173,7 +2173,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "1-based line number"
@@ -2200,7 +2200,7 @@
       {
         "key": "lineNumber",
         "name": "line",
-        "kind": "integer", "max": 2147483647,
+        "kind": "integer", "min": 1, "max": 2147483647,
         "positional": true,
         "required": true,
         "help": "1-based line number"

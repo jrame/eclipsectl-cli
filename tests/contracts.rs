@@ -10,7 +10,7 @@ use std::{
 };
 
 fn call(argv: &[&str]) -> operations::Call {
-    let matches = cli::command().try_get_matches_from(argv).unwrap();
+    let matches = cli::parse(argv.iter().map(Into::into).collect()).unwrap();
     let (name, args) = cli::selected(&matches);
     operations::find(&name)
         .unwrap()
@@ -176,6 +176,38 @@ fn launch_optional_false_and_empty_environment_remain_distinct() {
         "PROFILE=dev",
     ]);
     assert!(!merged.arguments.contains_key("appendSystemEnvironment"));
+    assert_eq!(merged.arguments["updateMode"], "merge");
+    let replace = call(&["eclipsectl", "launch", "env", "Main", "--replace"]);
+    assert_eq!(
+        Value::Object(replace.arguments),
+        json!({"configName": "Main", "updateMode": "replace"})
+    );
+    let explicit = call(&[
+        "eclipsectl",
+        "launch",
+        "env",
+        "Main",
+        "--mode",
+        "replace",
+        "--clear",
+    ]);
+    assert_eq!(explicit.arguments["variables"], json!({}));
+    assert_eq!(explicit.arguments["updateMode"], "replace");
+    for mode in ["merge", "replace"] {
+        let error = cli::command()
+            .try_get_matches_from([
+                "eclipsectl",
+                "launch",
+                "env",
+                "Main",
+                "--replace",
+                "--mode",
+                mode,
+                "--clear",
+            ])
+            .unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
     let replaced = call(&[
         "eclipsectl",
         "launch",
@@ -470,4 +502,162 @@ fn test_type_and_debug_are_sent_only_when_given() {
         Value::Object(wire),
         json!({"className": "MainTest", "methodName": "run", "type": "testng", "debug": true})
     );
+}
+
+#[test]
+fn test_debug_keeps_positionals_and_explicit_boolean_values() {
+    for (target, positionals, expected) in [
+        ("class", &["MainTest"][..], json!({"className": "MainTest"})),
+        ("package", &["com.x"][..], json!({"packageName": "com.x"})),
+        (
+            "method",
+            &["MainTest", "run"][..],
+            json!({"className": "MainTest", "methodName": "run"}),
+        ),
+    ] {
+        let base = ["eclipsectl", "test", target];
+        for value in ["true", "false"] {
+            let argv = base
+                .into_iter()
+                .chain(positionals.iter().copied())
+                .chain(["--debug", value]);
+            let error = cli::parse(argv.map(Into::into).collect()).unwrap_err();
+            assert_eq!(error.kind(), clap::error::ErrorKind::NoEquals);
+            assert!(error.to_string().contains("--debug=false"));
+        }
+        let argv = base
+            .into_iter()
+            .chain(["--debug=false", "app"])
+            .chain(positionals.iter().copied())
+            .collect::<Vec<_>>();
+        let mut with_project = expected.as_object().unwrap().clone();
+        with_project.insert("projectName".into(), json!("app"));
+        with_project.insert("debug".into(), json!(false));
+        assert_eq!(call(&argv).arguments, with_project);
+
+        let argv = base
+            .into_iter()
+            .chain(["--debug"])
+            .chain(positionals.iter().copied())
+            .collect::<Vec<_>>();
+        let mut bare = expected.as_object().unwrap().clone();
+        bare.insert("debug".into(), json!(true));
+        assert_eq!(call(&argv).arguments, bare);
+    }
+}
+
+#[test]
+fn one_based_indices_are_checked_in_cli_and_ipc_arguments() {
+    for (command, args, index, key) in [
+        (
+            "editor open",
+            &["Main.java", "--line", "1"][..],
+            2,
+            "lineNumber",
+        ),
+        (
+            "problems quickfixes",
+            &["Main.java", "--line", "1"][..],
+            2,
+            "lineNumber",
+        ),
+        (
+            "problems apply-fix",
+            &["Main.java", "1", "1"][..],
+            1,
+            "lineNumber",
+        ),
+        (
+            "problems apply-fix",
+            &["Main.java", "1", "1"][..],
+            2,
+            "fixIndex",
+        ),
+        (
+            "refactor extract-method",
+            &["Main.java", "1", "1", "extracted"][..],
+            1,
+            "startLine",
+        ),
+        (
+            "refactor extract-method",
+            &["Main.java", "1", "1", "extracted"][..],
+            2,
+            "endLine",
+        ),
+        (
+            "refactor rename-variable",
+            &["Main.java", "oldName", "newName", "--line", "1"][..],
+            4,
+            "lineNumber",
+        ),
+        (
+            "debug breakpoint add",
+            &["Main.java", "1"][..],
+            1,
+            "lineNumber",
+        ),
+        (
+            "debug breakpoint remove",
+            &["Main.java", "1"][..],
+            1,
+            "lineNumber",
+        ),
+        (
+            "debug breakpoint enable",
+            &["Main.java", "1"][..],
+            1,
+            "lineNumber",
+        ),
+        (
+            "debug breakpoint disable",
+            &["Main.java", "1"][..],
+            1,
+            "lineNumber",
+        ),
+    ] {
+        let mut argv = std::iter::once("eclipsectl")
+            .chain(command.split_whitespace())
+            .chain(args.iter().copied())
+            .collect::<Vec<_>>();
+        let mut valid = call(&argv).arguments;
+        let op = operations::find(command).unwrap();
+        let wire = op.wire_arguments(&valid).unwrap();
+        if command == "problems quickfixes" {
+            assert_eq!(wire[key], "1");
+            valid.insert(key.into(), json!("0"));
+        } else {
+            assert_eq!(wire[key], 1);
+            valid.insert(key.into(), json!(0));
+        }
+        assert!(op.wire_arguments(&valid).is_err(), "{command} {key}");
+        argv[command.split_whitespace().count() + 1 + index] = "0";
+        assert!(
+            cli::command().try_get_matches_from(argv).is_err(),
+            "{command} {key}"
+        );
+    }
+    for (command, key) in [
+        (
+            &["debug", "variables", "--frame", "0"][..],
+            "stackFrameIndex",
+        ),
+        (
+            &[
+                "refactor",
+                "rename-variable",
+                "Main.java",
+                "renamed",
+                "--offset",
+                "0",
+            ][..],
+            "offset",
+        ),
+        (&["problems", "list", "--max", "0"][..], "maxResults"),
+    ] {
+        let argv = std::iter::once("eclipsectl")
+            .chain(command.iter().copied())
+            .collect::<Vec<_>>();
+        assert_eq!(call(&argv).arguments[key], 0);
+    }
 }

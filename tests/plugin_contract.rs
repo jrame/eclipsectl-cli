@@ -29,12 +29,16 @@ struct Param {
 fn sample(arg: &Argument) -> Value {
     match arg.kind {
         ArgKind::Integer => json!(arg.min.unwrap_or(1)),
+        ArgKind::String if arg.is_bounded_integer_string() => {
+            json!(arg.min.unwrap_or(1).to_string())
+        }
         ArgKind::Boolean | ArgKind::Flag => json!(false),
         ArgKind::Switch => json!(true),
         ArgKind::Env => json!({"EXAMPLE":"value"}),
         ArgKind::Strings if matches!(arg.key.as_str(), "path" | "paths") => json!("example"),
         ArgKind::Strings => json!(["example"]),
         _ if arg.key == "parameters" => json!("[]"),
+        _ if arg.key == "lines" => json!("1-2,3"),
         _ => json!(arg.choices.first().map(String::as_str).unwrap_or("example")),
     }
 }

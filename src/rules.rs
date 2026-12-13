@@ -14,6 +14,7 @@ pub fn validate(op: &Operation, args: &Args) -> Result<()> {
         "buildProjects" => validate_build_projects(args)?,
         "updateLaunchEnvironment" => validate_launch_environment(args)?,
         "refactorExtractMethod" => validate_extract_method(args)?,
+        "removeLines" => validate_remove_lines(args)?,
         _ => {}
     }
     if op.server == Server::EclipseRefactor && op.args.iter().any(|arg| arg.key == "offset") {
@@ -30,10 +31,11 @@ pub fn validate(op: &Operation, args: &Args) -> Result<()> {
 
 /// CLI-only rewrites applied to the collected arguments before final validation.
 pub fn normalize_call(op: &Operation, matches: &ArgMatches, arguments: &mut Args) -> Result<()> {
-    if op.command == "refactor rename-variable" {
-        rewrite_rename_variable_offset(arguments);
+    match op.command.as_str() {
+        "refactor rename-variable" => rewrite_rename_variable_offset(arguments),
+        "launch env" => apply_clear_replace(matches, arguments)?,
+        _ => {}
     }
-    apply_clear_replace(matches, arguments)?;
     join_refresh_paths(arguments)
 }
 
@@ -62,6 +64,16 @@ pub fn validate_launch_environment(args: &Args) -> Result<()> {
 pub fn validate_extract_method(args: &Args) -> Result<()> {
     if args.get("startLine").and_then(Value::as_u64) > args.get("endLine").and_then(Value::as_u64) {
         bail!("start-line must not exceed end-line");
+    }
+    Ok(())
+}
+
+fn validate_remove_lines(args: &Args) -> Result<()> {
+    let lines = args["lines"].as_str().context("Expected line ranges")?;
+    for line in lines.split(',').flat_map(|range| range.splitn(2, '-')) {
+        if !line.trim().parse::<i32>().is_ok_and(|number| number > 0) {
+            bail!("Line ranges must use 1-based line numbers");
+        }
     }
     Ok(())
 }
@@ -212,23 +224,14 @@ pub fn rewrite_rename_variable_offset(arguments: &mut Args) {
 
 /// `--clear` empties the variable map and `--replace` selects replace mode.
 pub fn apply_clear_replace(matches: &ArgMatches, arguments: &mut Args) -> Result<()> {
-    let flag = |name: &str| {
-        matches
-            .try_get_one::<bool>(name)
-            .ok()
-            .flatten()
-            .copied()
-            .unwrap_or(false)
-    };
-    let (clear, replace) = (flag("clear"), flag("replace"));
-    if clear {
-        arguments.insert("variables".into(), Value::Object(Map::new()));
-    }
-    if replace {
+    if matches.get_flag("replace") {
         arguments.insert("updateMode".into(), Value::from("replace"));
     }
-    if clear && arguments.get("updateMode").and_then(Value::as_str) != Some("replace") {
-        bail!("--clear requires --replace or --mode replace");
+    if matches.get_flag("clear") {
+        if arguments.get("updateMode").and_then(Value::as_str) != Some("replace") {
+            bail!("--clear requires --replace or --mode replace");
+        }
+        arguments.insert("variables".into(), Value::Object(Map::new()));
     }
     Ok(())
 }
@@ -392,5 +395,13 @@ mod tests {
         let mut args = Args::new();
         apply_clear_replace(&m, &mut args).unwrap();
         assert!(args.is_empty());
+    }
+
+    #[test]
+    fn remove_lines_requires_positive_range_endpoints() {
+        assert!(validate_remove_lines(&map(json!({"lines": "1-5, 65, 100-105"}))).is_ok());
+        for invalid in ["0", "0-5", "1-0", "1, 0"] {
+            assert!(validate_remove_lines(&map(json!({"lines": invalid}))).is_err());
+        }
     }
 }

@@ -32,9 +32,9 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl build errors [--project <project>] [--severity <severity>] [--max <max>]` | `eclipse-ide` | `getCompilationErrors` |
 | `eclipsectl build wait [--timeout <seconds>] [--poll-interval <ms>]` | `eclipse-ide` | `getWorkspaceState` (polled) |
 | `eclipsectl test all [--project <project>] [--timeout <seconds>]` | `eclipse-ide` | `runAllTests` |
-| `eclipsectl test package [project] <package> [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug]` | `eclipse-ide` | `runPackageTests` |
-| `eclipsectl test class [project] <class>[,<class>...] [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug]` | `eclipse-ide` | `runClassTests` |
-| `eclipsectl test method [project] <class> <method> [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug]` | `eclipse-ide` | `runTestMethod` |
+| `eclipsectl test package [project] <package> [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug[=<true/false>]]` | `eclipse-ide` | `runPackageTests` |
+| `eclipsectl test class [project] <class>[,<class>...] [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug[=<true/false>]]` | `eclipse-ide` | `runClassTests` |
+| `eclipsectl test method [project] <class> <method> [--timeout <seconds>] [--type <auto/junit4/junit5/testng>] [--debug[=<true/false>]]` | `eclipse-ide` | `runTestMethod` |
 | `eclipsectl test sessions [--limit <count>]` | `eclipse-ide` | `listTestSessions` |
 | `eclipsectl test results <session-id> [--max-failures <count>]` | `eclipse-ide` | `getTestSession` |
 | `eclipsectl editor current` | `eclipse-ide` | `getCurrentlyOpenedFile` |
@@ -103,7 +103,7 @@ MCP argument types follow the plugin's Java signatures: Java `int`/`Integer` and
 | `eclipsectl launch status <launch-id>` | `eclipse-debug` | `getLaunchStatus` |
 | `eclipsectl launch create-java <class> [--name <name>] [--project <project>] [--type <type>] [--args <args>] [--vm-args <vm-args>] [--cwd <cwd>] [--env <env>...] [--inherit-env <inherit-env>] [--name-conflict <name-conflict>]` | `eclipse-debug` | `createJavaLaunchConfiguration` |
 | `eclipsectl launch show <configuration> [--include-environment-values]` | `eclipse-debug` | `getLaunchConfiguration` |
-| `eclipsectl launch env <configuration> [--env <env>...] [--remove <remove>...] [--mode <mode>] [--inherit-env <inherit-env>]` | `eclipse-debug` | `updateLaunchEnvironment` |
+| `eclipsectl launch env <configuration> [--env <env>...] [--remove <remove>...] [--mode <merge/replace> \| --replace] [--clear] [--inherit-env <inherit-env>]` | `eclipse-debug` | `updateLaunchEnvironment` |
 | `eclipsectl debug step-into` | `eclipse-debug` | `stepInto` |
 | `eclipsectl debug step-over` | `eclipse-debug` | `stepOver` |
 | `eclipsectl debug step-return` | `eclipse-debug` | `stepReturn` |
@@ -124,7 +124,13 @@ execution in `launch status` and `console launch`. Use `test sessions` and
 `test results` to retrieve JUnit failures and traces. For JUnit executions,
 `test results` also accepts the launch ID.
 
-`launch env` additionally accepts `--clear` (send an explicit empty map, requires replace mode) and `--replace` (shortcut for `--mode replace`).
+`launch env --clear` sends an explicit empty map and requires replace mode. Choose
+either `--replace` or `--mode replace`. The shortcut conflicts with any explicit `--mode`.
+
+Editor, Quick Fix, breakpoint and refactoring line numbers start at 1. The
+`problems apply-fix` index also starts at 1. The `problems quickfixes --line`
+filter uses the plugin's string encoding. Debug frame indices and refactoring
+offsets start at 0.
 
 `refactor rename-variable` requires `--line` (1-based) and/or `--method` with the
 existing variable name. The alternative `<file> <name> --offset <offset>` and
@@ -148,7 +154,8 @@ in the project's sources, including String constants, and adds the required clas
 (`test class`, `test package`) or methods (`test method`) transitively; the result
 lists what was added and why, and warns about unresolved groups. `test class` accepts
 several comma-separated TestNG classes; JUnit runs one class. `--debug` launches in
-debug mode so breakpoints suspend the tests. TestNG runs report the exit code and the
+debug mode so breakpoints suspend the tests. Use `--debug=true` or `--debug=false`
+for an explicit value. TestNG runs report the exit code and the
 TestNG view counters when that view is open; `test results` reads JUnit sessions only.
 
 Former Python `refresh_file` and `refresh_workspace` wrapper handlers returned placeholder messages. Use `refresh workspace <paths...>` for actual Eclipse refresh. The `formatCode` and `problems` route aliases are replaced by `formatFile` and `getCompilationErrors`, matching the former client.

@@ -292,7 +292,12 @@ eclipsectl coverage run 'Main dev' --wait
 
 Types: `java`, `junit4`, `junit5`, `testng`, `auto`; omission delegates selection to Eclipse. Names conflict by default; `--name-conflict generate` requests a unique name.
 
-Environment edits default to merge. `--replace` or `--mode replace` replaces the map; `--clear` sends an explicit empty map and requires replace mode. `--remove` cannot combine with replace mode. Omitting `--inherit-env` during an update preserves that setting; explicit `false` is retained. `launch show` masks values unless `--include-environment-values` is requested.
+Environment edits default to merge. To replace the map, use either `--replace` or
+`--mode replace`. The shortcut conflicts with any explicit `--mode`. Add
+`--clear` in replace mode to send an explicit empty map. Use `--remove` in merge
+mode. Omit `--inherit-env` to preserve the setting or pass `--inherit-env false`
+to disable inheritance. `launch show` masks values unless
+`--include-environment-values` is requested.
 
 ## Migration
 
