@@ -154,11 +154,17 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
         return status_is_ready(&status);
     }
     let lock = lock_file(&path.join("startup.lock"))?;
+    let contention = fs2::lock_contended_error();
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         match lock.try_lock_exclusive() {
             Ok(()) => break,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(e)
+                if match (e.raw_os_error(), contention.raw_os_error()) {
+                    (Some(actual), Some(expected)) => actual == expected,
+                    _ => e.kind() == std::io::ErrorKind::WouldBlock,
+                } =>
+            {
                 if let Ok(status) = exchange_at(path, Action::Status, Duration::from_secs(1)).await
                 {
                     return status_is_ready(&status);

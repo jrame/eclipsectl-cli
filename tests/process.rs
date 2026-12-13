@@ -1,3 +1,5 @@
+use eclipsectl::{daemon, ipc::Action};
+use fs2::FileExt;
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -15,13 +17,17 @@ impl Sandbox {
             dir: tempfile::tempdir().unwrap(),
         }
     }
+    fn runtime_dir(&self) -> PathBuf {
+        self.dir.path().join("run")
+    }
     fn command(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_eclipsectl"));
         command
             .current_dir(self.dir.path())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .env("ECLIPSECTL_RUNTIME_DIR", self.dir.path().join("run"))
+            .env("ECLIPSECTL_RUNTIME_DIR", self.runtime_dir())
+            .kill_on_drop(true)
             .env_remove("ECLIPSE_URL")
             .env_remove("ECLIPSE_TOKEN")
             .env_remove("ECLIPSE_CONNECT_TIMEOUT")
@@ -40,7 +46,8 @@ impl Sandbox {
             .unwrap();
         assert!(
             output.status.success(),
-            "{}",
+            "{} {}",
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
         serde_json::from_slice(&output.stdout).unwrap()
@@ -51,7 +58,7 @@ impl Drop for Sandbox {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_eclipsectl"));
         command
             .current_dir(self.dir.path())
-            .env("ECLIPSECTL_RUNTIME_DIR", self.dir.path().join("run"))
+            .env("ECLIPSECTL_RUNTIME_DIR", self.runtime_dir())
             .args(["daemon", "stop"])
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -282,38 +289,135 @@ async fn java_refactoring_help_and_invalid_selections_do_not_start_daemon() {
 }
 
 #[tokio::test]
-async fn simultaneous_autostart_restart_and_crash_recovery_use_one_daemon() {
+async fn autostart_waits_on_the_held_startup_lock() {
     let sandbox = Sandbox::new();
-    // doctor starts the daemon even though no Eclipse listens at this local port.
+    let path = sandbox.runtime_dir();
+    daemon::prepare_runtime(&path).unwrap();
+    let lock = std::fs::File::create(path.join("startup.lock")).unwrap();
+    FileExt::lock_exclusive(&lock).unwrap();
+
+    // Poll startup while the lock is held, with no daemon answering at the endpoint.
+    let mut startup = std::pin::pin!(daemon::ensure_at(&path));
+    if let Ok(result) = tokio::time::timeout(Duration::from_millis(250), &mut startup).await {
+        panic!("Startup completed while the startup lock was held: {result:?}");
+    }
+
+    // Supply the daemon here because ensure_at would spawn this test executable.
+    let mut server = tokio::task::JoinSet::new();
+    let server_path = path.clone();
+    server.spawn(async move { daemon::serve_at(&server_path, Duration::from_secs(30)).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while daemon::exchange_at(&path, Action::Status, Duration::from_secs(1))
+            .await
+            .is_err()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(lock);
+    tokio::time::timeout(Duration::from_secs(5), startup)
+        .await
+        .unwrap()
+        .unwrap();
+    let response = daemon::exchange_at(&path, Action::Shutdown, Duration::from_secs(3))
+        .await
+        .unwrap();
+    assert!(response.ok);
+    server.join_next().await.unwrap().unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn simultaneous_autostart_uses_one_daemon() {
+    use axum::{
+        Json, Router, extract::State, http::StatusCode, response::IntoResponse, routing::post,
+    };
+    use serde_json::json;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::{sync::Barrier, task::JoinSet};
+
+    let initialized = Arc::new(AtomicUsize::new(0));
+    let tool_lists = Arc::new(AtomicUsize::new(0));
+    let app = Router::new()
+        .route("/mcp/eclipse-ide", post(|State((initialized, tool_lists)): State<(Arc<AtomicUsize>, Arc<AtomicUsize>)>, Json(request): Json<Value>| async move {
+            let result = match request["method"].as_str() {
+                Some("initialize") => {
+                    initialized.fetch_add(1, Ordering::SeqCst);
+                    json!({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"startup-mock","version":"1"}})
+                }
+                Some("notifications/initialized") => return StatusCode::ACCEPTED.into_response(),
+                Some("tools/list") => {
+                    tool_lists.fetch_add(1, Ordering::SeqCst);
+                    json!({"tools":[]})
+                }
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).into_response()
+        }))
+        .with_state((initialized.clone(), tool_lists.clone()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-    let mut children = Vec::new();
-    for _ in 0..6 {
-        children.push(
-            sandbox
-                .command()
-                .args([
+    let mut server = JoinSet::new();
+    server.spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    const CLIENTS: usize = 8;
+    let sandbox = Arc::new(Sandbox::new());
+    let barrier = Arc::new(Barrier::new(CLIENTS));
+    let mut children = JoinSet::new();
+    for _ in 0..CLIENTS {
+        let sandbox = sandbox.clone();
+        let barrier = barrier.clone();
+        let url = url.clone();
+        children.spawn(async move {
+            barrier.wait().await;
+            let doctor = sandbox
+                .json(&[
                     "doctor",
                     "--eclipse-url",
                     &url,
+                    "--bearer-token",
+                    "startup-test-token",
                     "--connect-timeout",
-                    "1",
+                    "5",
                     "--operation-timeout",
-                    "1",
-                    "--json",
+                    "5",
                 ])
-                .spawn()
-                .unwrap(),
-        );
+                .await;
+            let status = sandbox.json(&["daemon", "status"]).await;
+            (doctor, status)
+        });
     }
-    for child in children {
-        assert_eq!(
-            child.wait_with_output().await.unwrap().status.code(),
-            Some(1)
-        );
+    let results = tokio::time::timeout(Duration::from_secs(45), async {
+        let mut results = Vec::new();
+        while let Some(result) = children.join_next().await {
+            results.push(result);
+        }
+        results
+    })
+    .await
+    .unwrap();
+    let status = sandbox.json(&["daemon", "status"]).await;
+    let pid = status["result"]["pid"].as_u64().unwrap();
+    for result in results {
+        let (doctor, status) = result.unwrap();
+        assert_eq!(doctor["ok"], true);
+        assert_eq!(doctor["result"]["mcp"], "ok");
+        assert_eq!(status["ok"], true);
+        assert_eq!(status["result"]["running"], true);
+        assert_eq!(status["result"]["pid"], pid);
     }
-    let before = sandbox.json(&["daemon", "status"]).await;
+    assert_eq!(initialized.load(Ordering::SeqCst), 1);
+    assert_eq!(tool_lists.load(Ordering::SeqCst), CLIENTS);
+}
+
+#[tokio::test]
+async fn restart_recovers_after_daemon_crash() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.json(&["daemon", "restart"]).await;
     assert_eq!(before["result"]["running"], true);
     let pid = before["result"]["pid"].as_u64().unwrap() as u32;
     terminate(pid);
