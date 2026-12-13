@@ -1,7 +1,7 @@
 use eclipsectl::{
     cli,
     config::{self, Settings},
-    ipc, operations, paths,
+    ipc, operations,
 };
 use serde_json::{Value, json};
 use std::{
@@ -257,26 +257,15 @@ fn launch_optional_false_and_empty_environment_remain_distinct() {
 
 #[test]
 fn paths_and_source_are_never_confused() {
-    assert_eq!(
-        paths::windows_path(r"B:/dev/é space/File.java", Path::new("."), false).unwrap(),
-        r"B:\dev\é space\File.java"
-    );
-    assert_eq!(
-        paths::windows_path(r"\\server\share\File.java", Path::new("."), false).unwrap(),
-        r"\\server\share\File.java"
-    );
-    assert_eq!(
-        paths::windows_path("src/Main.java", Path::new("."), true).unwrap(),
-        "src/Main.java"
-    );
-    assert!(
-        paths::windows_path(
-            r"\\wsl.localhost\Ubuntu\home\me\Main.java",
-            Path::new("."),
-            true
-        )
-        .is_err()
-    );
+    for (input, expected) in [
+        ("B:/dev/é space/File.java", r"B:\dev\é space\File.java"),
+        ("//server/share/File.java", r"\\server\share\File.java"),
+        ("/Projet/src/Élément.java", "/Projet/src/Élément.java"),
+        (r"src\Main.java", "src/Main.java"),
+    ] {
+        let opened = call(&["eclipsectl", "editor", "open", input]);
+        assert_eq!(opened.arguments["filePath"], expected);
+    }
     let source = "public String chemin() {\n    return \"/mnt/b/é space\";\n}\n";
     let written = call(&[
         "eclipsectl",
@@ -294,11 +283,36 @@ fn paths_and_source_are_never_confused() {
         "save",
         r"B:\dev\A.java",
         r"C:\é space\B.java",
+        "src/F.java",
     ]);
     assert_eq!(
         refresh.arguments["paths"],
-        "B:\\dev\\A.java,C:\\é space\\B.java"
+        r"B:\dev\A.java,C:\é space\B.java,src/F.java"
     );
+    #[cfg(windows)]
+    assert_eq!(
+        call(&["eclipsectl", "refresh", "workspace", "src/é"]).arguments["path"],
+        r"C:\work\src\é"
+    );
+    for (input, expected) in [
+        ("/Projet/bin", "/Projet/bin"),
+        ("Projet/bin", "Projet/bin"),
+        (
+            r"${workspace_loc:/Projet}/bin",
+            r"${workspace_loc:/Projet}/bin",
+        ),
+        ("Z:/é space/bin", r"Z:\é space\bin"),
+    ] {
+        let launch = call(&[
+            "eclipsectl",
+            "launch",
+            "create-java",
+            "com.example.Main",
+            "--cwd",
+            input,
+        ]);
+        assert_eq!(launch.arguments["workingDirectory"], expected);
+    }
 }
 
 #[test]

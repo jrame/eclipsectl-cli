@@ -14,6 +14,21 @@ fn call(args: &[&str]) -> anyhow::Result<operations::Call> {
 }
 
 #[test]
+fn move_resource_preserves_both_eclipse_paths_in_the_payload() {
+    let call = call(&[
+        "move-resource",
+        "/Projet/src/Échantillon.txt",
+        r"archive\été",
+    ])
+    .unwrap();
+    let op = operations::find(&call.operation).unwrap();
+    assert_eq!(
+        Value::Object(op.wire_arguments(&call.arguments).unwrap()),
+        json!({"sourcePath":"/Projet/src/Échantillon.txt","targetPath":"archive/été"})
+    );
+}
+
+#[test]
 fn refactorings_preserve_positions_paths_and_plugin_wire_types() {
     for (command, tool, operands, extra) in [
         (

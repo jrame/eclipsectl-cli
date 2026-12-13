@@ -137,9 +137,11 @@ Failures use `{"ok":false,"error":{"code":"...","message":"...","details":{}}}`;
 
 ## Windows and WSL paths
 
-Pass Windows drive paths, UNC paths, or paths on mounted Windows drives in WSL. WSL uses `wslpath`, respecting custom mount roots. Project-relative paths stay relative; filesystem-relative paths resolve in the client before IPC. Expressions, source, search patterns, JVM arguments and environment values are never translated.
+Filesystem arguments such as `project create` and `project import` accept absolute Windows drive or UNC paths. Relative filesystem paths resolve against the CLI's current directory. Under WSL, `wslpath` converts paths on mounted Windows drives.
 
-Projects under `/home` and `\\wsl.localhost\...` are outside this version's scope. Store Eclipse projects on a Windows drive. The upstream refresh API uses comma-separated paths, so refresh rejects paths containing commas.
+Eclipse resource arguments such as `editor open` and refactoring paths preserve logical paths like `/Project/src/Main.java` and relative paths like `src/Main.java`. Under WSL, a leading-slash path under a detected Windows mount is a filesystem path. This includes custom mount roots. See [path resolution](CLI_USAGE.md#path-resolution) for refresh arguments, launch directories and examples.
+
+Store Eclipse projects on Windows drives or Windows-accessible UNC shares. Linux filesystem locations such as `/home` and WSL distribution shares such as `\\wsl.localhost\...` are unsupported as project locations. Refresh rejects paths containing commas because its API separates paths with commas.
 
 **WSL networking:** mirrored mode can access Eclipse Windows at `localhost`. NAT mode requires the Windows host address, an accessible plugin bind address and a firewall permitting its port. The Windows host address is visible through `ip route show default`. A plugin listening only on Windows loopback cannot be reached through the NAT host address. The CLI does not rewrite URLs or change network settings. See [Microsoft's documentation](https://learn.microsoft.com/windows/wsl/networking).
 

@@ -1,4 +1,4 @@
-use crate::paths::windows_path;
+use crate::paths::{PathEnvironment, PathPolicy};
 use crate::wait::WaitCondition;
 use anyhow::{Context, Result, bail};
 use clap::ArgMatches;
@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
+    cell::OnceCell,
     collections::HashMap,
     io::{IsTerminal, Read},
     ops::RangeInclusive,
@@ -125,10 +126,7 @@ pub struct Argument {
     pub positional: bool,
     #[serde(default)]
     pub required: bool,
-    #[serde(default)]
-    pub path: bool,
-    #[serde(default)]
-    pub project_relative: bool,
+    pub path: Option<PathPolicy>,
     #[serde(default)]
     pub stdin: bool,
     pub default: Option<String>,
@@ -326,6 +324,19 @@ impl Operation {
     }
 
     pub fn call(&self, matches: &ArgMatches, cwd: &Path) -> Result<Call> {
+        let paths = OnceCell::new();
+        self.call_with_paths(matches, |path, policy| {
+            paths
+                .get_or_init(PathEnvironment::current)
+                .resolve(path, cwd, policy)
+        })
+    }
+
+    fn call_with_paths(
+        &self,
+        matches: &ArgMatches,
+        resolve_path: impl Fn(&str, PathPolicy) -> Result<String>,
+    ) -> Result<Call> {
         let mut arguments = Map::new();
         let shifted = self.shifted_positionals(matches)?;
         for arg in &self.args {
@@ -389,23 +400,16 @@ impl Operation {
                     input
                 }));
             }
-            if arg.path
-                && let Some(v) = &mut value
-            {
+            if let (Some(policy), Some(v)) = (arg.path, &mut value) {
                 if let Some(array) = v.as_array_mut() {
                     for entry in array {
-                        *entry = Value::from(windows_path(
+                        *entry = Value::from(resolve_path(
                             entry.as_str().context("Expected path")?,
-                            cwd,
-                            arg.project_relative,
+                            policy,
                         )?);
                     }
                 } else {
-                    *v = Value::from(windows_path(
-                        v.as_str().context("Expected path")?,
-                        cwd,
-                        arg.project_relative,
-                    )?);
+                    *v = Value::from(resolve_path(v.as_str().context("Expected path")?, policy)?);
                 }
             }
             if let Some(value) = value {
@@ -485,7 +489,79 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use serde_json::json;
-    use std::time::Duration;
+    use std::{path::PathBuf, time::Duration};
+
+    #[test]
+    fn simulated_wsl_mount_conversion_reaches_the_wire_only_for_filesystem_paths() {
+        let mount = PathBuf::from("/Windows Drives/é");
+        let cwd = mount.join("checkout");
+        let wsl = PathEnvironment::Wsl {
+            windows_mounts: vec![mount.clone()],
+        };
+        let call = |argv: &[&str]| {
+            let matches = crate::cli::command()
+                .try_get_matches_from(["eclipsectl"].into_iter().chain(argv.iter().copied()))
+                .unwrap();
+            let (name, args) = crate::cli::selected(&matches);
+            let op = find(&name).unwrap();
+            let call = op.call_with_paths(args, |path, policy| {
+                wsl.resolve_with(path, &cwd, policy, |absolute| {
+                    if absolute == Path::new("/home/example") {
+                        return Ok(r"\\wsl.localhost\Ubuntu\home\example".to_owned());
+                    }
+                    let suffix = absolute.strip_prefix(&mount).expect("known Windows mount");
+                    Ok(format!("Q:/{}", suffix.display()))
+                })
+            })?;
+            op.wire_arguments(&call.arguments)
+        };
+
+        assert_eq!(
+            call(&["project", "create", "Nouveau projet", "--java"]).unwrap()["projectPath"],
+            r"Q:\checkout\Nouveau projet"
+        );
+        assert!(call(&["project", "import", "/home/example"]).is_err());
+        assert_eq!(
+            call(&[
+                "refresh",
+                "save",
+                "src/Élément.java",
+                "/Windows Drives/é/Autre copie/Main.java",
+            ])
+            .unwrap()["paths"],
+            r"src/Élément.java,Q:\Autre copie\Main.java"
+        );
+        assert_eq!(
+            call(&["refresh", "workspace", "src/é"]).unwrap()["path"],
+            r"Q:\checkout\src\é"
+        );
+        assert_eq!(
+            call(&["editor", "open", "/Windows Drives/études/src/Main.java"]).unwrap()["filePath"],
+            "/Windows Drives/études/src/Main.java"
+        );
+        assert_eq!(
+            call(&[
+                "launch",
+                "create-java",
+                "com.example.Main",
+                "--cwd",
+                "/Windows Drives/é/Runtime",
+                "--args=-Dpath=/Windows Drives/é/data",
+                "--env",
+                "DATA=/Windows Drives/é/data",
+            ])
+            .unwrap(),
+            args(json!({
+                "mainClass":"com.example.Main",
+                "workingDirectory":r"Q:\Runtime",
+                "programArguments":"-Dpath=/Windows Drives/é/data",
+                "environmentVariables":{"DATA":"/Windows Drives/é/data"},
+                "appendSystemEnvironment":true,
+                "nameConflict":"error",
+            }))
+        );
+        assert!(call(&["refresh", "save", "src/Un,Fichier.java"]).is_err());
+    }
 
     fn config() -> Config {
         Config {

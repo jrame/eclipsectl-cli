@@ -31,6 +31,13 @@ project build. Run it alongside `JavaRefactoringServiceTest` in the plugin repos
 
 Coverage includes the command inventory, configuration precedence and migration, environment tri-state values, Unicode and multiline source, large/fragmented IPC frames, MCP error results, authentication, session reuse, expiration without replay, queue serialization, operation timeout, graceful draining and idle shutdown. A warm IPC plus mock-MCP benchmark reports p95 and asserts it stays below 100 ms (excluding initial connection).
 
+Path contracts exercise simulated Windows mounts and conversion on any host.
+The process tests also check the arguments the CLI sends through IPC and HTTP.
+To exercise the real `wslpath` on WSL, run
+`cargo test --locked --test process wslpath_respects_mounts_and_rejects_linux_filesystem_projects`
+from a checkout on a mounted Windows drive. This check constructs requests
+locally and needs no running Eclipse.
+
 State-wait tests cover required flags and numeric limits, local-only polling options,
 running-to-suspended transitions, workspace quiet-window resets, builds completing while
 other workspace jobs remain active, malformed states, MCP errors without retries, slow

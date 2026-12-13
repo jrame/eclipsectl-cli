@@ -141,6 +141,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
+        "path": "project_relative",
         "help": "File path relative to the project root"
       }
     ]
@@ -151,7 +152,7 @@
     "server": "eclipse-ide",
     "description": "Create and open a new Eclipse Java project (requires --java).",
     "args": [
-      {"key":"projectPath", "name":"path", "kind":"string", "positional":true, "required":true, "path":true, "help":"New directory; parent must exist; existing targets are never overwritten"},
+      {"key":"projectPath", "name":"path", "kind":"string", "positional":true, "required":true, "path": "filesystem", "help":"New filesystem directory relative to the CLI working directory or absolute; parent must exist; existing targets are never overwritten"},
       {"key":"java", "name":"java", "kind":"switch", "required":true, "local":true, "help":"Create a Java project using Eclipse JDT"},
       {"key":"projectName", "name":"project", "kind":"string", "help":"Project name (default: directory name)"},
       {"key":"javaVersion", "name":"java-version", "kind":"integer", "min":8, "max":2147483647, "help":"Java feature version with a compatible installed JRE (default: Eclipse default JRE version); no JDK download"},
@@ -170,8 +171,8 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "help": "Directory containing the project to import"
+        "path": "filesystem",
+        "help": "Filesystem directory containing the project; relative to the CLI working directory"
       },
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
@@ -196,6 +197,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
+        "path": "project_relative",
         "help": "Directory path relative to the project root; parents are created"
       }
     ]
@@ -470,8 +472,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -800,8 +801,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -836,8 +836,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -876,8 +875,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -955,8 +953,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "Java file declaring the type"
       },
       {
@@ -987,8 +984,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "Java file declaring the type"
       },
       {
@@ -1019,8 +1015,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1081,8 +1076,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File or folder to move"
       },
       {
@@ -1091,9 +1085,8 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
-        "help": "Destination folder"
+        "path": "workspace",
+        "help": "Destination folder in the source project"
       },
       {
         "key": "projectName",
@@ -1115,8 +1108,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1176,8 +1168,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1222,8 +1213,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1268,8 +1258,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1334,8 +1323,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1402,8 +1390,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1468,8 +1455,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1540,8 +1526,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1590,8 +1575,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1667,8 +1651,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1724,8 +1707,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1781,8 +1763,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1817,8 +1798,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1863,8 +1843,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1893,8 +1872,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1923,8 +1901,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1960,8 +1937,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -1997,8 +1973,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -2027,8 +2002,7 @@
         "key": "filePath",
         "name": "file",
         "kind": "string",
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File to reset (default: all files)"
       },
       {
@@ -2071,8 +2045,8 @@
         "kind": "strings",
         "positional": true,
         "required": true,
-        "path": true,
-        "help": "File or directory to refresh; several may be given"
+        "path": "filesystem",
+        "help": "Filesystem path to a file or directory, relative to the CLI working directory or absolute; several may be given"
       }
     ]
   },
@@ -2088,8 +2062,8 @@
         "kind": "strings",
         "positional": true,
         "required": true,
-        "path": true,
-        "help": "File to refresh and save; several may be given"
+        "path": "workspace",
+        "help": "Project-relative file or absolute filesystem path; several may be given"
       }
     ]
   },
@@ -2105,8 +2079,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -2139,8 +2112,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -2166,8 +2138,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -2193,8 +2164,7 @@
         "kind": "string",
         "positional": true,
         "required": true,
-        "path": true,
-        "project_relative": true,
+        "path": "workspace",
         "help": "File path relative to the project root, or /Project/path"
       },
       {
@@ -2357,8 +2327,8 @@
         "key": "workingDirectory",
         "name": "cwd",
         "kind": "string",
-        "path": true,
-        "help": "Working directory"
+        "path": "launch_directory",
+        "help": "Eclipse workspace path, absolute filesystem path or Eclipse variable expression"
       },
       {
         "key": "environmentVariables",

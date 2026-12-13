@@ -201,6 +201,28 @@ async fn explicit_argument_forms_reach_the_mock_plugin() {
             vec!["problems", "quickfixes", "Main.java", "--line", "1"],
             json!({"filePath":"Main.java","lineNumber":"1"}),
         ),
+        (
+            vec!["editor", "open", "/Projet/src/Élément.java"],
+            json!({"filePath":"/Projet/src/Élément.java"}),
+        ),
+        (
+            vec![
+                "refresh",
+                "save",
+                "src/Élément.java",
+                r"M:\espace de travail\Autre.java",
+            ],
+            json!({"paths":r"src/Élément.java,M:\espace de travail\Autre.java"}),
+        ),
+        (
+            vec![
+                "refresh",
+                "workspace",
+                "Q:/src/é",
+                "//serveur/partage/espace de travail",
+            ],
+            json!({"path":r"Q:\src\é,\\serveur\partage\espace de travail"}),
+        ),
     ] {
         argv.extend([
             "--eclipse-url",
@@ -904,9 +926,27 @@ fn wslpath_respects_mounts_and_rejects_linux_filesystem_projects() {
         return;
     }
     let cwd = std::env::current_dir().unwrap();
-    let windows = eclipsectl::paths::windows_path(cwd.to_str().unwrap(), &cwd, false).unwrap();
-    assert!(eclipsectl::paths::is_windows(&windows));
-    assert!(eclipsectl::paths::windows_path("/home/example/File.java", &cwd, false).is_err());
+    let call = |argv: &[&str]| {
+        let matches = eclipsectl::cli::command()
+            .try_get_matches_from(["eclipsectl"].into_iter().chain(argv.iter().copied()))
+            .unwrap();
+        let (name, args) = eclipsectl::cli::selected(&matches);
+        eclipsectl::operations::find(&name)
+            .unwrap()
+            .call(args, &cwd)
+    };
+    let native = call(&["project", "import", cwd.to_str().unwrap()]).unwrap();
+    let windows_directory = native.arguments["projectPath"].as_str().unwrap();
+    assert!(eclipsectl::paths::is_windows(windows_directory));
+    assert!(call(&["project", "import", "/home/example"]).is_err());
+    let editor = call(&["editor", "open", "/Projet/src/Main.java"]).unwrap();
+    assert_eq!(editor.arguments["filePath"], "/Projet/src/Main.java");
+    let wsl_path = cwd.join("src/paths.rs");
+    let mounted_editor = call(&["editor", "open", wsl_path.to_str().unwrap()]).unwrap();
+    assert_eq!(
+        mounted_editor.arguments["filePath"],
+        format!(r"{}\src\paths.rs", windows_directory.trim_end_matches('\\'))
+    );
 }
 
 #[tokio::test]

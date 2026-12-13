@@ -278,6 +278,40 @@ and tool-error details. Failed applications are never replayed automatically;
 after a transport failure the change may already have executed, so inspect
 Eclipse before taking further action.
 
+## Path resolution
+
+| Argument | Relative path | Leading-slash path |
+|---|---|---|
+| `project create`, `project import`, `refresh workspace` | Resolved against the CLI working directory | A filesystem path. With the native Windows CLI, use a drive letter or UNC share. With WSL, use a Windows-mounted filesystem. |
+| Eclipse files and resources, including `editor open` and refactoring | Sent to Eclipse for resolution in the project or workspace | A logical Eclipse path like `/Project/src/Main.java`, except under a detected Windows mount in WSL. |
+| `launch create-java --cwd` | Relative to the Eclipse workspace | An Eclipse workspace path or a path under a detected Windows mount in WSL. Eclipse also expands its launch variable expressions. |
+
+`project read` and `project mkdir` take a path inside the named project.
+`refactor move-resource` takes a source and destination inside the same project.
+`refresh workspace` uses filesystem paths for files and folders.
+`refresh save` accepts a file relative to an open Java project or an absolute
+filesystem path. Eclipse looks across open Java projects for a relative file.
+Use an absolute filesystem path to select a specific file. Both commands
+accept several paths and reject paths containing commas.
+
+Use an explicit drive or UNC path when a logical Eclipse path could be confused
+with a WSL mount. For the Eclipse interpretation, use a project-relative path
+with `--project` where available. Filesystem paths on WSL use Windows mounts
+reported by the kernel, including custom mount roots, and are translated with
+`wslpath`. Windows drive letters are unrestricted. Quote paths containing spaces.
+Paths such as `Z:src\Main.java` require a slash after the drive letter.
+
+```sh
+eclipsectl editor open /Project/src/Main.java
+eclipsectl refresh save src/Main.java
+eclipsectl refresh workspace 'Z:/Developer Workspace/Project/src'
+eclipsectl launch create-java com.example.Main --cwd 'Project/runtime'
+eclipsectl launch create-java com.example.Main --cwd '${workspace_loc:/Project}/runtime'
+```
+
+Expressions, source, search patterns, program and JVM arguments, environment
+values and Eclipse variable expressions are passed through as entered.
+
 ## Launch environments
 
 ```sh

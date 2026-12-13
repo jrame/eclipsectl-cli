@@ -41,6 +41,26 @@ fn java_creation_defaults_paths_and_native_types() {
     let import = operations::find("project import").unwrap();
     assert_eq!(import.tool, "importProject");
     assert_eq!(import.args.len(), 2);
+    let matches = cli::command()
+        .try_get_matches_from([
+            "eclipsectl",
+            "project",
+            "import",
+            "//server/partage/é space",
+        ])
+        .unwrap();
+    let (_, args) = cli::selected(&matches);
+    let imported = import.call(args, Path::new(r"B:\work")).unwrap();
+    assert_eq!(
+        import.wire_arguments(&imported.arguments).unwrap()["projectPath"],
+        r"\\server\partage\é space"
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        op.wire_arguments(&parse(&["Nouveau projet", "--java"]).unwrap().arguments)
+            .unwrap()["projectPath"],
+        r"B:\work\Nouveau projet"
+    );
 }
 
 #[test]
@@ -55,6 +75,8 @@ fn creation_rejects_missing_kind_unsupported_options_and_invalid_paths() {
         vec![r"B:\app", "--java", "--java-version", "2147483648"],
         vec![r"B:\app", "--java", "--force"],
         vec![r"\\wsl.localhost\Ubuntu\home\app", "--java"],
+        vec!["//wsl$/Ubuntu/home/app", "--java"],
+        vec!["Z:relative", "--java"],
     ] {
         assert!(parse(&args).is_err(), "{args:?}");
     }

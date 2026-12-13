@@ -160,6 +160,13 @@ TestNG view counters when that view is open; `test results` reads JUnit sessions
 
 Former Python `refresh_file` and `refresh_workspace` wrapper handlers returned placeholder messages. Use `refresh workspace <paths...>` for actual Eclipse refresh. The `formatCode` and `problems` route aliases are replaced by `formatFile` and `getCompilationErrors`, matching the former client.
 
+`refresh save` accepts project-relative or absolute filesystem paths.
+`refresh workspace` uses filesystem paths, with relative paths resolved
+from the CLI working directory as in project creation and import.
+File-oriented commands such as `editor open` preserve
+Eclipse workspace paths. Launch working directories also accept workspace
+paths and Eclipse variable expressions. See the [path resolution rules](../CLI_USAGE.md#path-resolution).
+
 CLI values are typed internally. The registry explicitly serializes legacy plugin number/boolean parameters as strings where its schemas require them, joins Maven goals with spaces, and joins file patterns with commas. `coverage report` has no project filter because the plugin accepts no arguments.
 
 Exception: `--wait` always sends a JSON boolean (`waitForCompletion`) for run, debug and coverage. Older plugin schemas advertise a string, but their Java methods require a Boolean and reject string values with `argument type mismatch`.
