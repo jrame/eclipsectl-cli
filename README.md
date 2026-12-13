@@ -56,6 +56,8 @@ Precedence applies **per field**: CLI options, environment, project TOML, user T
 
 The project file is resolved from the current working directory, including on Windows. If `.config/eclipsectl-cli/config.toml` is absent, `.eclipsectl.toml` in that same directory is accepted as a fallback. When both exist, only the nested file is used. Configuration is reread on every command and sent to the daemon; editing the TOML requires no reload command or daemon restart.
 
+A project URL can use a bearer token from the CLI, environment, or user configuration only when its scheme, normalized host, and effective port match the user-configured URL (or the default `http://localhost:8124` if no user URL is set). To approve a different destination, pass its URL with `--eclipse-url` or set `ECLIPSE_URL`. A URL and token supplied together by the project file also work when no CLI or environment token overrides the project token.
+
 Migrate old JSON explicitly; the destination must not exist:
 
 ```sh

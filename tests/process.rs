@@ -663,6 +663,39 @@ async fn run_and_debug_preserve_test_summaries_in_text_and_json_output() {
 }
 
 #[tokio::test]
+async fn project_origin_mismatch_fails_before_daemon_or_http_connection() {
+    let sandbox = Sandbox::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let project_url = format!("http://{}", listener.local_addr().unwrap());
+    std::fs::write(
+        sandbox.dir.path().join(".eclipsectl.toml"),
+        format!("eclipse_url = '{project_url}'\nconnect_timeout = 1\noperation_timeout = 1\n"),
+    )
+    .unwrap();
+    let token = "test-env-token";
+    let output = sandbox
+        .command()
+        .args(["doctor", "--json"])
+        .env("ECLIPSE_TOKEN", token)
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["error"]["code"], "execution_failed");
+    let message = response["error"]["message"].as_str().unwrap();
+    assert!(message.contains("Project Eclipse URL"));
+    assert!(!message.contains(token));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains(token));
+    assert!(!sandbox.runtime_dir().exists());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn local_nested_config_is_reloaded_without_restarting_daemon() {
     use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::post};
     use serde_json::json;

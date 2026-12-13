@@ -90,7 +90,7 @@ fn config_priority_is_per_field_and_defaults_are_stable() {
         ..Settings::default()
     };
     let resolved = config::resolve(&cli, &env, &project, &user).unwrap();
-    assert_eq!(resolved.eclipse_url, "http://env:8765");
+    assert_eq!(resolved.eclipse_url, "http://env:8765/");
     assert_eq!(resolved.bearer_token.as_deref(), Some("user-token"));
     assert_eq!(resolved.connect_timeout, 5);
     assert_eq!(resolved.operation_timeout, 900);
@@ -104,17 +104,19 @@ fn config_priority_is_per_field_and_defaults_are_stable() {
     .unwrap();
     assert_eq!(defaults.eclipse_url, "http://localhost:8124");
     assert_eq!(defaults.operation_timeout, 300);
-    assert!(
-        config::resolve(
-            &Settings {
-                operation_timeout: Some(0),
-                ..Settings::default()
-            },
-            &HashMap::new(),
-            &project,
-            &user
-        )
-        .is_err()
+    let error = config::resolve(
+        &Settings {
+            operation_timeout: Some(0),
+            ..Settings::default()
+        },
+        &env,
+        &project,
+        &user,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Timeouts must be between 1 and 86400 seconds"
     );
 }
 

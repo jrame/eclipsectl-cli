@@ -29,7 +29,8 @@ impl Pool {
     async fn slot(&self, config: &Config, server: Server) -> Slot {
         let mut hash = Sha256::new();
         for part in [
-            config.eclipse_url.as_bytes(),
+            // Match the base URL used to construct the transport's endpoint.
+            config.eclipse_url.trim_end_matches('/').as_bytes(),
             config.bearer_token.as_deref().unwrap_or("").as_bytes(),
             server.as_str().as_bytes(),
         ] {

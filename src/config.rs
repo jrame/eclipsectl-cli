@@ -8,6 +8,8 @@ use std::{
     time::Duration,
 };
 
+const DEFAULT_ECLIPSE_URL: &str = "http://localhost:8124";
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Config {
     pub eclipse_url: String,
@@ -32,16 +34,7 @@ impl std::fmt::Debug for Config {
 
 impl Config {
     pub fn validate(&self) -> Result<()> {
-        let url = reqwest::Url::parse(&self.eclipse_url).context("Invalid Eclipse URL")?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            bail!("Eclipse URL must be an HTTP(S) base URL without credentials, query or fragment");
-        }
+        parse_eclipse_url(&self.eclipse_url)?;
         if self.connect_timeout == 0
             || self.operation_timeout == 0
             || self.connect_timeout > 86400
@@ -69,6 +62,20 @@ impl Config {
     pub fn redact(&self, message: impl AsRef<str>) -> String {
         redact_tokens(message.as_ref(), [self.bearer_token.as_deref()])
     }
+}
+
+fn parse_eclipse_url(value: &str) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(value).context("Invalid Eclipse URL")?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        bail!("Eclipse URL must be an HTTP(S) base URL without credentials, query or fragment");
+    }
+    Ok(url)
 }
 
 /// Replace every nonempty token occurrence with `[REDACTED]`; absent or empty tokens are ignored.
@@ -146,6 +153,31 @@ pub fn resolve(
     project: &Settings,
     user: &Settings,
 ) -> Result<Config> {
+    let explicit_url = cli.eclipse_url.as_ref().or_else(|| env.get("ECLIPSE_URL"));
+    let reference_url = user.eclipse_url.as_deref().unwrap_or(DEFAULT_ECLIPSE_URL);
+    let explicit_token = cli
+        .bearer_token
+        .as_ref()
+        .or_else(|| env.get("ECLIPSE_TOKEN"));
+    let token = explicit_token
+        .or(project.bearer_token.as_ref())
+        .or(user.bearer_token.as_ref());
+    if let Some(project_url) = project
+        .eclipse_url
+        .as_deref()
+        .filter(|_| explicit_url.is_none())
+        && token.is_some()
+        && (explicit_token.is_some() || project.bearer_token.is_none())
+    {
+        let project_origin = parse_eclipse_url(project_url)?.origin();
+        let matches_reference =
+            parse_eclipse_url(reference_url).is_ok_and(|url| url.origin() == project_origin);
+        if !matches_reference {
+            bail!(
+                "Project Eclipse URL cannot use a bearer token from outside the project. Set --eclipse-url or ECLIPSE_URL to approve the destination explicitly"
+            );
+        }
+    }
     let env_number = |key: &str| -> Result<Option<u64>> {
         env.get(key)
             .map(|s| {
@@ -155,21 +187,11 @@ pub fn resolve(
             .transpose()
     };
     let config = Config {
-        eclipse_url: cli
-            .eclipse_url
-            .clone()
-            .or_else(|| env.get("ECLIPSE_URL").cloned())
-            .or_else(|| project.eclipse_url.clone())
-            .or_else(|| user.eclipse_url.clone())
-            .unwrap_or_else(|| "http://localhost:8124".into())
-            .trim_end_matches('/')
-            .into(),
-        bearer_token: cli
-            .bearer_token
-            .clone()
-            .or_else(|| env.get("ECLIPSE_TOKEN").cloned())
-            .or_else(|| project.bearer_token.clone())
-            .or_else(|| user.bearer_token.clone()),
+        eclipse_url: explicit_url
+            .or(project.eclipse_url.as_ref())
+            .map_or(reference_url, String::as_str)
+            .to_owned(),
+        bearer_token: token.cloned(),
         connect_timeout: cli
             .connect_timeout
             .or(if cli.connect_timeout.is_none() {
@@ -252,6 +274,79 @@ pub fn migrate(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_url_compares_parsed_origins_and_preserves_the_configured_url() {
+        let cli = Settings::default();
+        let env = HashMap::new();
+        let user = Settings {
+            eclipse_url: Some("https://localhost/base".into()),
+            bearer_token: Some("test-user-token".into()),
+            ..Settings::default()
+        };
+        for (url, allowed) in [
+            ("https://LOCALHOST:443/other/", true),
+            ("http://localhost:443/base", false),
+            ("https://127.0.0.1:443/base", false),
+            ("https://localhost:8443/base", false),
+        ] {
+            let project = Settings {
+                eclipse_url: Some(url.into()),
+                ..Settings::default()
+            };
+            let result = resolve(&cli, &env, &project, &user);
+            if allowed {
+                let config = result.unwrap();
+                assert_eq!(config.eclipse_url, url);
+                assert_eq!(config.bearer_token.as_deref(), Some("test-user-token"));
+            } else {
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains("Project Eclipse URL"));
+                assert!(!error.contains("test-user-token"));
+                assert!(!error.contains(url));
+            }
+        }
+    }
+
+    #[test]
+    fn project_origin_check_uses_the_effective_token_and_url_sources() {
+        let mut cli = Settings::default();
+        let mut env = HashMap::new();
+        let user = Settings::default();
+        let mut project = Settings {
+            eclipse_url: Some("http://localhost:8765".into()),
+            ..Settings::default()
+        };
+        let config = resolve(&cli, &env, &project, &user).unwrap();
+        assert!(config.bearer_token.is_none());
+        project.bearer_token = Some("test-project-token".into());
+        let config = resolve(&cli, &env, &project, &user).unwrap();
+        assert_eq!(config.bearer_token.as_deref(), Some("test-project-token"));
+        env.insert("ECLIPSE_TOKEN".into(), "test-environment-token".into());
+        assert!(resolve(&cli, &env, &project, &user).is_err());
+        cli.bearer_token = Some("test-cli-token".into());
+        assert!(resolve(&cli, &HashMap::new(), &project, &user).is_err());
+
+        env.insert("ECLIPSE_URL".into(), "http://localhost:8765".into());
+        let config = resolve(&Settings::default(), &env, &project, &user).unwrap();
+        assert_eq!(config.eclipse_url, "http://localhost:8765");
+        assert_eq!(
+            config.bearer_token.as_deref(),
+            Some("test-environment-token")
+        );
+        cli.eclipse_url = Some("http://localhost:8766".into());
+        let config = resolve(&cli, &env, &project, &user).unwrap();
+        assert_eq!(config.eclipse_url, "http://localhost:8766");
+        assert_eq!(config.bearer_token.as_deref(), Some("test-cli-token"));
+
+        env.remove("ECLIPSE_URL");
+        project.eclipse_url = Some("http://LOCALHOST:8124/base".into());
+        let config = resolve(&Settings::default(), &env, &project, &user).unwrap();
+        assert_eq!(
+            config.bearer_token.as_deref(),
+            Some("test-environment-token")
+        );
+    }
 
     #[test]
     fn redact_tokens_masks_all_nonempty_tokens() {
