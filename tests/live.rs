@@ -1,100 +1,22 @@
 //! Opt-in, read-only checks against an actual Eclipse plugin.
-//! Set ECLIPSE_URL/ECLIPSE_TOKEN and run cargo test --test live -- --ignored.
+//! Set ECLIPSE_URL/ECLIPSE_TOKEN and run cargo test --locked --test live -- --ignored.
 use eclipsectl::{
+    compatibility,
     config::{self, Settings},
     mcp::Pool,
-    operations::{self, ArgKind, Call},
-};
-use rmcp::{
-    ServiceExt,
-    transport::{
-        StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
-    },
+    operations::{self, Call},
 };
 use serde_json::{Map, json};
-use std::collections::BTreeSet;
 
 #[tokio::test]
 #[ignore = "requires a running Eclipse plugin and credentials"]
 async fn plugin_schemas_cover_every_registered_operation() {
     let config = config::load(&Settings::default(), &std::env::current_dir().unwrap()).unwrap();
-    let servers: BTreeSet<_> = operations::inventory().iter().map(|op| op.server).collect();
-    let mut problems = Vec::new();
-    for server in servers {
-        let mut transport = StreamableHttpClientTransportConfig::with_uri(format!(
-            "{}/mcp/{server}",
-            config.eclipse_url
-        ));
-        if let Some(token) = &config.bearer_token {
-            transport = transport.auth_header(token);
-        }
-        transport.reinit_on_expired_session = false;
-        let http = reqwest::Client::builder()
-            .connect_timeout(config.connect_duration())
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap();
-        let session = tokio::time::timeout(
-            config.connect_duration(),
-            ().serve(StreamableHttpClientTransport::with_client(http, transport)),
-        )
-        .await
-        .expect("initialization timeout")
-        .expect("initialization failed");
-        let tools = tokio::time::timeout(config.operation_duration(), session.list_all_tools())
-            .await
-            .unwrap()
-            .unwrap();
-        for op in operations::inventory()
-            .iter()
-            .filter(|op| op.server == server)
-        {
-            let Some(tool) = tools.iter().find(|tool| tool.name == op.tool) else {
-                problems.push(format!("{}: missing tool {}", op.command, op.tool));
-                continue;
-            };
-            let properties = tool
-                .input_schema
-                .get("properties")
-                .and_then(|v| v.as_object());
-            for arg in op.args.iter().filter(|arg| !arg.local) {
-                if !properties.is_some_and(|props| props.contains_key(&arg.key)) {
-                    problems.push(format!(
-                        "{}: unknown wire argument {}; plugin schema: {:?}",
-                        op.command, arg.key, tool.input_schema
-                    ));
-                }
-                if let Some(property) = properties.and_then(|props| props.get(&arg.key)) {
-                    let expected = if arg.wire.is_some() {
-                        "string"
-                    } else {
-                        match arg.kind {
-                            ArgKind::Integer => "integer",
-                            ArgKind::Boolean | ArgKind::Flag => "boolean",
-                            ArgKind::Env => "object",
-                            ArgKind::Strings if arg.key == "path" || arg.key == "paths" => "string",
-                            ArgKind::Strings => "array",
-                            _ => "string",
-                        }
-                    };
-                    if let Some(actual) = property.get("type").and_then(|v| v.as_str())
-                        && actual != expected
-                    {
-                        problems.push(format!(
-                            "{} / {}: registry type {expected}, plugin type {actual}, schema {:?}",
-                            op.command, arg.key, property
-                        ));
-                    }
-                }
-            }
-        }
-        let _ = session.cancel().await;
+    let health = compatibility::check(&config).await;
+    if !health.ok {
+        assert!(compatibility::print(&health, false), "{health:?}");
+        panic!("Live plugin compatibility check failed");
     }
-    assert!(
-        problems.is_empty(),
-        "Live schema incompatibilities:\n{}",
-        problems.join("\n")
-    );
 }
 
 #[tokio::test]

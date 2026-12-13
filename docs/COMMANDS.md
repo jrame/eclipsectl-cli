@@ -163,3 +163,20 @@ Former Python `refresh_file` and `refresh_workspace` wrapper handlers returned p
 CLI values are typed internally. The registry explicitly serializes legacy plugin number/boolean parameters as strings where its schemas require them, joins Maven goals with spaces, and joins file patterns with commas. `coverage report` has no project filter because the plugin accepts no arguments.
 
 Exception: `--wait` always sends a JSON boolean (`waitForCompletion`) for run, debug and coverage. Older plugin schemas advertise a string, but their Java methods require a Boolean and reject string values with `argument type mismatch`.
+
+### Compatibility diagnostic
+
+`eclipsectl doctor` checks the configuration, daemon and connectivity to
+`eclipse-ide`. Add `--compatibility` to compare each registered command's tool,
+serialized parameter types and required parameters against the active plugin.
+Optional plugin extensions are accepted. Schemas that cannot be evaluated yield
+an indeterminate result. This checks catalog declarations and sends only
+`tools/list` after MCP initialization.
+
+The JSON report is in `result.servers` on exit 0 and
+`error.details.servers` on exit 1. Each server includes its name, status,
+page count, a completion flag, and command reports with tool names and issue
+codes. Status values are `compatible`, `incompatible`, `indeterminate` and
+`unreachable`. An interrupted catalog preserves findings from completed pages
+and other endpoints. Add `--verbose` for page counts, command coverage and
+compatible commands in text output.

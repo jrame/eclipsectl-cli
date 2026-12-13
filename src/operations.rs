@@ -67,6 +67,41 @@ pub enum Wire {
     Csv,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ValueType {
+    String,
+    Integer,
+    Boolean,
+    StringArray,
+    StringMap,
+}
+
+impl ValueType {
+    pub(crate) fn json_type(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Integer => "integer",
+            Self::Boolean => "boolean",
+            Self::StringArray => "array",
+            Self::StringMap => "object",
+        }
+    }
+
+    fn accepts(self, value: &Value) -> bool {
+        match self {
+            Self::String => value.is_string(),
+            Self::Integer => value.as_u64().is_some(),
+            Self::Boolean => value.is_boolean(),
+            Self::StringArray => value
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string)),
+            Self::StringMap => value
+                .as_object()
+                .is_some_and(|entries| entries.values().all(Value::is_string)),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Operation {
@@ -110,6 +145,30 @@ pub struct Argument {
 }
 
 impl Argument {
+    fn value_type(&self) -> ValueType {
+        match self.kind {
+            ArgKind::Integer => ValueType::Integer,
+            ArgKind::Boolean | ArgKind::Flag | ArgKind::Switch => ValueType::Boolean,
+            ArgKind::Env => ValueType::StringMap,
+            // CLI normalization joins the refresh paths before argument validation.
+            ArgKind::Strings if matches!(self.key.as_str(), "path" | "paths") => ValueType::String,
+            ArgKind::Strings => ValueType::StringArray,
+            ArgKind::String | ArgKind::Csv => ValueType::String,
+        }
+    }
+
+    pub(crate) fn wire_type(&self) -> ValueType {
+        if self.wire.is_some() {
+            ValueType::String
+        } else {
+            self.value_type()
+        }
+    }
+
+    pub(crate) fn always_sent_by_cli(&self) -> bool {
+        self.required || self.stdin || self.default.is_some() || self.kind == ArgKind::Switch
+    }
+
     pub fn is_bounded_integer_string(&self) -> bool {
         self.kind == ArgKind::String && (self.min.is_some() || self.max.is_some())
     }
@@ -373,21 +432,8 @@ impl Operation {
                 bail!("Missing argument {}", arg.name);
             }
             if let Some(v) = value {
-                let valid = match arg.kind {
-                    ArgKind::Integer => v.as_u64().is_some(),
-                    ArgKind::Boolean | ArgKind::Flag => v.is_boolean(),
-                    ArgKind::Switch => v == &Value::Bool(true),
-                    ArgKind::Env => v
-                        .as_object()
-                        .is_some_and(|m| m.values().all(Value::is_string)),
-                    ArgKind::Strings if matches!(arg.key.as_str(), "path" | "paths") => {
-                        v.is_string()
-                    }
-                    ArgKind::Strings => {
-                        v.as_array().is_some_and(|a| a.iter().all(Value::is_string))
-                    }
-                    _ => v.is_string(),
-                };
+                let valid = arg.value_type().accepts(v)
+                    && (arg.kind != ArgKind::Switch || v == &Value::Bool(true));
                 if !valid {
                     bail!("Invalid value type for {}", arg.name);
                 }

@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
-type Session = RunningService<RoleClient, ()>;
+pub(crate) type Session = RunningService<RoleClient, ()>;
 type Slot = Arc<Mutex<Option<Session>>>;
 
 #[derive(Default)]
@@ -47,7 +47,7 @@ impl Pool {
             .clone()
     }
 
-    async fn connect(config: &Config, server: Server) -> Result<Session> {
+    pub(crate) async fn connect(config: &Config, server: Server) -> Result<Session> {
         config.validate()?;
         let client = reqwest::Client::builder()
             .connect_timeout(config.connect_duration())

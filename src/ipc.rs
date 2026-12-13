@@ -7,7 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 // Keep status and shutdown usable with historical daemons.
 pub const CONTROL_VERSION: u32 = 1;
 // Bump for incompatible semantics outside the compiled operation registry.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -24,6 +24,7 @@ pub enum Action {
     Shutdown,
     Call { config: Config, call: Call },
     Doctor { config: Config },
+    DoctorCompatibility { config: Config },
 }
 
 impl Action {

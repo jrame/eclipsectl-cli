@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod cli;
+pub mod compatibility;
 pub mod config;
 pub mod daemon;
 pub mod ipc;

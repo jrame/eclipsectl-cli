@@ -52,6 +52,11 @@ export ECLIPSE_TOKEN='YOUR_TOKEN'
 eclipsectl doctor
 ```
 
+Use `eclipsectl doctor --compatibility` to compare the CLI registry with the
+active plugin's schemas on every registered MCP endpoint. Use `--verbose` for
+catalog and command details or `--json` for a structured report. The comparison
+requests tool catalogs and does not invoke Eclipse tools.
+
 Precedence applies **per field**: CLI options, environment, project TOML, user TOML, defaults. Environment variables: `ECLIPSE_URL`, `ECLIPSE_TOKEN`, `ECLIPSE_CONNECT_TIMEOUT`, `ECLIPSE_OPERATION_TIMEOUT`. Timeouts are seconds, from 1 to 86400. Invalid configuration fails explicitly. The daemon's idle shutdown delay (default 300 seconds) is set with `ECLIPSECTL_DAEMON_IDLE_TIMEOUT` (seconds, 1 to 86400); it is read when the daemon starts, so restart the daemon after changing it.
 
 The project file is resolved from the current working directory, including on Windows. If `.config/eclipsectl-cli/config.toml` is absent, `.eclipsectl.toml` in that same directory is accepted as a fallback. When both exist, only the nested file is used. Configuration is reread on every command and sent to the daemon; editing the TOML requires no reload command or daemon restart.

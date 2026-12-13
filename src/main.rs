@@ -1,6 +1,6 @@
 use anyhow::Result;
 use eclipsectl::{
-    agents, cli, config, daemon,
+    agents, cli, compatibility, config, daemon,
     ipc::{Action, Response},
     operations,
 };
@@ -63,7 +63,14 @@ fn main() {
             Response::error(code, message)
         }
     };
-    emit(&response, matches.get_flag("json"));
+    let (name, args) = cli::selected(&matches);
+    if matches.get_flag("json")
+        || name != "doctor"
+        || !args.get_flag("compatibility")
+        || !compatibility::print(&response, matches.get_flag("verbose"))
+    {
+        emit(&response, matches.get_flag("json"));
+    }
     std::process::exit(if response.ok {
         0
     } else if response
@@ -110,10 +117,14 @@ async fn execute(matches: &clap::ArgMatches) -> Result<Response> {
         _ => {
             let cwd = std::env::current_dir()?;
             let config = config::load(&cli::overrides(matches), &cwd)?;
-            let doctor_timeout =
-                Duration::from_secs(config.connect_timeout + config.operation_timeout * 2 + 10);
             if name == "doctor" {
-                daemon::request(Action::Doctor { config }, doctor_timeout).await
+                if args.get_flag("compatibility") {
+                    let timeout = compatibility::client_timeout(&config);
+                    return daemon::request(Action::DoctorCompatibility { config }, timeout).await;
+                }
+                let timeout =
+                    Duration::from_secs(config.connect_timeout + config.operation_timeout * 2 + 10);
+                daemon::request(Action::Doctor { config }, timeout).await
             } else {
                 let op = operations::find(&name)?;
                 let call = match op.call(args, &cwd) {

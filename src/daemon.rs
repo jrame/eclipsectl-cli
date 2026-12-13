@@ -676,6 +676,7 @@ async fn handle(
             }
             Action::Call { config, call } => pool.call(&config, &call).await,
             Action::Doctor { config } => pool.doctor(&config).await,
+            Action::DoctorCompatibility { config } => crate::compatibility::check(&config).await,
         }
     };
     let result = tokio::time::timeout(

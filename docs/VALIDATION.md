@@ -39,6 +39,11 @@ reads, total and per-read deadlines, JSON envelopes and the debug session lock. 
 The companion plugin's `WorkspaceStateServiceTest` runs under Tycho's
 `integration-test` phase and checks delayed auto/manual build jobs in an Eclipse test workspace.
 
+The compatibility diagnostic is exercised from the CLI through the daemon with
+`cargo test --locked --test doctor_compatibility`. The mock uses catalogs
+derived from the Java-backed plugin contract and verifies pagination, optional
+extensions, schema drift, partial results and the absence of tool invocations.
+
 Eclipse build contracts and simulated MCP checks run with
 `cargo test --locked --test eclipse_build`. They cover omitted plugin defaults,
 repeated projects encoded as a comma-separated string, ambiguous/blank name rejection,
@@ -47,6 +52,10 @@ success/error reports without replay, and the build-specific client timeout exte
 `cargo run --locked -- build eclipse --help` checks the interface without Eclipse.
 
 ## Live Eclipse smoke test
+
+With the real plugin URL and token configured, compare its schemas in place with
+`cargo test --locked --test live plugin_schemas_cover_every_registered_operation -- --ignored --nocapture`.
+This test uses the same read-only comparison as `eclipsectl doctor --compatibility`.
 
 Use a **disposable** Java project and launch configurations. Configure the real URL/token, then run the same sequence from native PowerShell and native WSL:
 

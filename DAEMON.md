@@ -26,11 +26,16 @@ Calls sharing a session are serialized to preserve read gates and debug context.
 
 ## Protocol and failures
 
-IPC frames use a four-byte big-endian length followed by UTF-8 JSON, limited to 64 MiB per frame. Requests include a version and an action (`status`, `shutdown`, `doctor`, `call`). Responses share the CLI's `ok/result/error` envelope. Partial reads and payloads above 100 KiB are supported.
+IPC frames use a four-byte big-endian length followed by UTF-8 JSON, limited to 64 MiB per frame. Requests include a version and an action (`status`, `shutdown`, `doctor`, `doctor_compatibility`, `call`). Responses share the CLI's `ok/result/error` envelope. Partial reads and payloads above 100 KiB are supported.
 
-The version 1 `status` response reports the daemon release version, its operation protocol version (currently 2) and `contract_fingerprint`. This fingerprint is the SHA-256 digest of the compiled JSON registry with object keys and operation entries sorted. JSON formatting, line endings and the order of operation entries do not affect it. Argument array order is preserved. Incompatible operation semantics outside the registry require a protocol version change.
+The version 1 `status` response reports the daemon release version, its operation protocol version (currently 3) and `contract_fingerprint`. This fingerprint is the SHA-256 digest of the compiled JSON registry with object keys and operation entries sorted. JSON formatting, line endings and the order of operation entries do not affect it. Argument array order is preserved. Incompatible operation semantics outside the registry require a protocol version change.
 
-The CLI checks all three fields before sending a `doctor` or `call` frame with credentials on the same connection. Run `eclipsectl daemon restart` if the version, protocol or fingerprint is incompatible.
+The CLI checks all three fields before sending a `doctor`, `doctor_compatibility` or `call` frame with credentials on the same connection. Run `eclipsectl daemon restart` if the version, protocol or fingerprint is incompatible.
+
+The compatibility action opens separate read-only catalog sessions in parallel.
+It caps initialization at 5 seconds and catalog listing at 10 seconds or 64 pages per
+endpoint. Configured timeouts apply when smaller. Its IPC timeout allows for bounded
+session cancellation and response handling.
 
 Daemon errors exit with code 1. The error code appears in `error.code` with `--json` and on stderr in text mode.
 

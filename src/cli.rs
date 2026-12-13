@@ -273,7 +273,13 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("doctor")
-                .about("Check configuration, daemon and Eclipse MCP connectivity"),
+                .about("Check configuration, daemon and Eclipse MCP connectivity")
+                .arg(
+                    Arg::new("compatibility")
+                        .long("compatibility")
+                        .action(ArgAction::SetTrue)
+                        .help("Compare the CLI command registry with the active plugin schemas"),
+                ),
         )
         .subcommand(
             Command::new("agent")
