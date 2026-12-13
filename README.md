@@ -56,6 +56,8 @@ Use `eclipsectl doctor --compatibility` to compare the CLI registry with the
 active plugin's schemas on every registered MCP endpoint. Use `--verbose` for
 catalog and command details or `--json` for a structured report. The comparison
 requests tool catalogs and does not invoke Eclipse tools.
+See the [plugin compatibility and upgrade procedure](docs/VALIDATION.md#plugin-compatibility-and-upgrade)
+for the required capabilities and workarounds for older plugins.
 
 Precedence applies **per field**: CLI options, environment, project TOML, user TOML, defaults. Environment variables: `ECLIPSE_URL`, `ECLIPSE_TOKEN`, `ECLIPSE_CONNECT_TIMEOUT`, `ECLIPSE_OPERATION_TIMEOUT`. Timeouts are seconds, from 1 to 86400. Invalid configuration fails explicitly. The daemon's idle shutdown delay (default 300 seconds) is set with `ECLIPSECTL_DAEMON_IDLE_TIMEOUT` (seconds, 1 to 86400); it is read when the daemon starts, so restart the daemon after changing it.
 

@@ -57,6 +57,95 @@ With the real plugin URL and token configured, compare its schemas in place with
 `cargo test --locked --test live plugin_schemas_cover_every_registered_operation -- --ignored --nocapture`.
 This test uses the same read-only comparison as `eclipsectl doctor --compatibility`.
 
+### Plugin compatibility and upgrade
+
+The CLI expects the plugin's `runClassTests`, `runPackageTests` and
+`runTestMethod` tools to accept an optional `projectName`, an optional string
+`type` and an optional boolean `debug`. Test and launch history also require
+`listTestSessions`, `getTestSession`, `getLaunchConsoleOutput`,
+`listLaunches` and `getLaunchStatus`. Check the running plugin with
+`eclipsectl doctor --compatibility --json`.
+
+On an older plugin that requires `projectName` and lacks `type` or `debug`,
+pass the project as the first positional and omit both flags for supported JUnit
+tests. Use the Eclipse TestNG launch or debugger UI for the missing launch modes.
+Use Eclipse's JUnit, Debug and Console views for unavailable test sessions and
+per-launch status or logs. `launch list` shows saved configurations.
+
+```powershell
+eclipsectl test class MyProject com.example.MainTest
+eclipsectl test package MyProject com.example
+eclipsectl test method MyProject com.example.MainTest testMain
+```
+
+Build and validate the upgrade in a disposable checkout of
+`eclipsectl-mcp-plugin`. The current Tycho target uses Eclipse 2025-09,
+JDK 21 and the checked-in Maven Wrapper. From that checkout:
+
+```powershell
+java scripts/GenerateToolCatalog.java --check
+.\mvnw.cmd -B -f build/dependencies/pom.xml validate
+.\mvnw.cmd -B clean verify
+```
+
+Tycho runs its own PDE workbench under
+`tests/plugin.eclipsectl.mcp.main.tests/target/work/data/`. For a CLI check,
+extract a fresh Eclipse 2025-09 IDE package into a disposable directory and
+start its `eclipse.exe -data <disposable-workspace>`. In that instance use **Help >
+Install New Software > Add > Local** and select
+`repository/target/repository/` from the plugin build. Select **EclipseCtl MCP**
+and restart the isolated instance. An existing p2 ZIP can also be extracted
+to a fresh directory. Select the directory containing `content.jar` and
+`artifacts.jar` in the same installer. Under **Window > Preferences > EclipseCtl
+MCP > HTTP MCP Server**, enable the server on loopback with an unused port and
+generate a token for the isolated instance. From the CLI repository set
+`ECLIPSE_URL` to that address and `ECLIPSE_TOKEN` to the isolated token. Use a
+fresh `ECLIPSECTL_RUNTIME_DIR`, then run:
+
+```powershell
+cargo run --locked -- doctor --compatibility --json
+cargo test --locked --test live -- --ignored
+cargo run --locked -- daemon stop
+```
+
+Record the isolated Eclipse results and the installed Eclipse results
+independently. After approval to replace the plugin and restart the working
+session, install the same validated p2 repository into the working Eclipse
+through **Help > Install New Software**. If the old bundles were manually
+installed in `dropins/`, close Eclipse after approval, move the two old
+`eclipsectlmcp.plugin.*` JARs outside that directory for rollback, and
+restart with `-clean` before installing through p2. Rerun the same diagnostic
+and live tests using that instance's configured URL and token.
+
+#### Recorded comparison
+
+| Environment | Result |
+| --- | --- |
+| Configured work endpoint | All seven endpoints failed MCP initialization. The four live tests could not start MCP sessions. |
+| Disposable Eclipse with copies of the installed `1.0.1.202610311833` bundles | Five endpoints passed. `eclipse-ide` required `projectName` and omitted `type` and `debug` on all three test commands. It also omitted both test history tools. `eclipse-debug` omitted all three per-launch tools listed above. |
+| Disposable Eclipse with p2 bundles `1.0.3.202612131653` and freshly built `1.0.3.202612131711` | Each build was compatible on all seven endpoints and passed all four live tests. |
+
+The companion checkout at `40dd6ad` and the CLI's checked-in contract agree on
+the test and launch tools and their parameter signatures. The generated
+companion catalog also contains optional extensions for search and source
+editing and newer descriptions. The CLI's snapshot still represents its
+current command surface. Review the search and source changes alongside any
+future CLI bindings for those options.
+
+A fresh offline Tycho build of that checkout compiled both bundles. In two
+runs of the focused PDE suite, 22 of 23 tests passed. The assertion in
+`LaunchExecutionServiceTest.resolvesEclipseProcessConsolesForTwoLaunchesWithTheSameName`
+expected Eclipse to report `terminated, exit: 0` for the second process.
+A diagnostic run showed Eclipse still reporting `RUNNING` after the OS
+process exited. Eclipse updates the debug process asynchronously. The test
+needs to wait, with a deadline, for `IProcess.isTerminated()` to report the
+new state before checking the exit code. Adding that wait in the disposable
+checkout preserved the exit-code assertion, passed all 23 focused PDE tests
+and produced a fresh p2 repository. The companion checkout still needs this
+test synchronization for a repeatable rebuild.
+
+### Disposable workspace smoke test
+
 Use a **disposable** Java project and launch configurations. Configure the real URL/token, then run the same sequence from native PowerShell and native WSL:
 
 1. `eclipsectl doctor --json`, `project list`, `workspace info`, `launch list`.
