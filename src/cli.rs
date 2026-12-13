@@ -5,6 +5,19 @@ use crate::{
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::PossibleValuesParser};
 use std::ffi::OsString;
 
+fn daemon_stop() -> Command {
+    let stop = Command::new("stop").about("Stop the daemon");
+    #[cfg(windows)]
+    let stop = stop.arg(
+        Arg::new("expect-pid")
+            .long("expect-pid")
+            .value_parser(clap::value_parser!(u32).range(1..))
+            .action(ArgAction::Append)
+            .hide(true),
+    );
+    stop
+}
+
 fn add_args(mut cmd: Command, op: &Operation) -> Command {
     if op.command == "refactor rename-variable" {
         cmd = cmd.allow_missing_positional(true).after_help(
@@ -313,7 +326,7 @@ pub fn command() -> Command {
                 .subcommands([
                     Command::new("status").about("Show whether the daemon is running"),
                     Command::new("sessions").about("Show MCP sessions held by the daemon"),
-                    Command::new("stop").about("Stop the daemon"),
+                    daemon_stop(),
                     Command::new("restart").about("Restart the daemon"),
                     Command::new("serve").hide(true),
                 ]),

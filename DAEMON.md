@@ -12,6 +12,31 @@ eclipsectl daemon serve --verbose
 
 `status` and `stop` return exit code 0 with `running: false` when the endpoint is absent, including a stale Unix socket without a listener. Neither command starts a daemon. The daemon acknowledges `stop` before draining active calls. `restart` waits up to 15 seconds for the daemon to release its lifetime lock, then starts a replacement if needed. A rejected or failed shutdown ends the restart. After a CLI upgrade, `stop` and `restart` still use the version 1 shutdown request, including for daemons that predate contract fingerprints.
 
+## Rebuilding a Windows development binary
+
+A running Windows daemon holds its own executable open. If
+`cargo build --locked` fails with access denied on `target\debug\eclipsectl.exe`,
+compile in another directory and use that output with its own runtime:
+
+```powershell
+cargo build --locked --target-dir target\dev-next
+$env:ECLIPSECTL_RUNTIME_DIR = Join-Path (Get-Location) 'target\dev-next\runtime'
+.\target\dev-next\debug\eclipsectl.exe --help
+```
+
+To rebuild in the original directory, first use the original executable and
+its runtime for `daemon status --json`. Compare the reported PID's path from
+`Get-Process -Id <pid>` with the full path of the original executable. When
+they match, ask that daemon to drain with `daemon stop`, then wait for the
+verified process to exit before recompiling. A stop acknowledgement can arrive
+while an operation is finishing.
+
+The Windows installer uses a separate Cargo target directory for source
+builds. During an upgrade it verifies the installation path and the PID on
+the connected named pipe before sending a shutdown request. If the selected
+runtime belongs to another installation, select the correct runtime and retry.
+Use the same runtime settings as the installed daemon.
+
 ## Lifecycle and isolation
 
 - WSL: Unix socket under `$XDG_RUNTIME_DIR/eclipsectl-cli`, falling back to the user's cache directory; directory mode 0700, socket mode 0600.

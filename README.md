@@ -22,6 +22,21 @@ eclipsectl --help
 
 Installers use `$HOME/.local/bin` (Windows: `$env:USERPROFILE\.local\bin`). Add it to PATH if needed. They do not edit shell profiles or system settings. `cargo install --locked --path .` is also supported.
 
+On Windows, rerun `install.ps1` to upgrade. It verifies the replacement before
+requesting a graceful shutdown of the daemon that owns the installed
+executable. Set `ECLIPSECTL_RUNTIME_DIR` to the same runtime used for that
+installation if you use a custom runtime. The installer waits up to 30 seconds
+by default for the old binary to be released. You can set
+`-DrainTimeoutSeconds` for operations that need longer. After a timeout, wait
+for the old process to finish and rerun the installer.
+
+For local development builds on Windows, use
+`cargo build --locked --target-dir target\dev-next` if a development daemon is
+holding the ordinary build output. Source installation builds in
+`target\install` or chooses another target if that executable is in use.
+See [rebuilding a Windows development binary](DAEMON.md#rebuilding-a-windows-development-binary)
+for how to reuse an occupied target directory.
+
 The Windows runtime is linked statically, so a Visual C++ redistributable is not required. A Linux archive suffixed `musl` contains a static executable; it uses the same CLI and installer.
 
 ## Configuration

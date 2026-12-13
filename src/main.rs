@@ -103,7 +103,13 @@ async fn execute(matches: &clap::ArgMatches) -> Result<Response> {
         }
         "daemon status" => daemon::status().await,
         "daemon sessions" => daemon::sessions().await,
-        "daemon stop" => daemon::stop().await,
+        "daemon stop" => {
+            #[cfg(windows)]
+            if let Some(pids) = args.get_many::<u32>("expect-pid") {
+                return daemon::stop_verified(&pids.copied().collect::<Vec<_>>()).await;
+            }
+            daemon::stop().await
+        }
         "daemon restart" => daemon::restart().await,
         "agent install" => {
             let files = agents::install(

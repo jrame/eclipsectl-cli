@@ -24,6 +24,10 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --all-targets
       - run: cargo build --locked --release
+      - name: Test Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/install-windows.ps1 -Binary ./target/release/eclipsectl.exe
       - name: Check binary
         shell: bash
         run: ./target/release/eclipsectl --help

@@ -176,18 +176,21 @@ async fn connect(path: &Path) -> Result<Connection> {
         }
     }
     #[cfg(windows)]
-    {
-        let name = endpoint(path)?;
-        let mut retries = 99;
-        loop {
-            match tokio::net::windows::named_pipe::ClientOptions::new().open(&name) {
-                Ok(client) => return Ok(Box::new(client)),
-                Err(e) if endpoint_busy(&e) && retries > 0 => {
-                    retries -= 1;
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                Err(e) => return Err(DaemonError::connect(e).into()),
+    return Ok(Box::new(connect_windows(path).await?));
+}
+
+#[cfg(windows)]
+async fn connect_windows(path: &Path) -> Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    let name = endpoint(path)?;
+    let mut retries = 99;
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(&name) {
+            Ok(client) => return Ok(client),
+            Err(e) if endpoint_busy(&e) && retries > 0 => {
+                retries -= 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
+            Err(e) => return Err(DaemonError::connect(e).into()),
         }
     }
 }
@@ -490,6 +493,42 @@ pub async fn stop() -> Result<Response> {
     Ok(shutdown_at(&path)
         .await?
         .unwrap_or_else(|| Response::success(json!({"running": false}))))
+}
+
+#[cfg(windows)]
+pub async fn stop_verified(expected_pids: &[u32]) -> Result<Response> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+
+    let path = runtime_dir()?;
+    let response = tokio::time::timeout(Duration::from_secs(3), async {
+        let client = connect_windows(&path).await?;
+        let mut pid = 0;
+        // SAFETY: the connected pipe handle and writable PID are live throughout the call.
+        if unsafe { GetNamedPipeServerProcessId(client.as_raw_handle(), &mut pid) } == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        if !expected_pids.contains(&pid) {
+            return Err(DaemonError::new(
+                "daemon_pid_mismatch",
+                "The selected runtime belongs to a different process",
+            )
+            .into());
+        }
+        let mut stream: Connection = Box::new(client);
+        exchange(
+            &mut stream,
+            Request {
+                version: ipc::CONTROL_VERSION,
+                action: Action::Shutdown,
+            },
+        )
+        .await
+    })
+    .await
+    .map_err(|_| communication_timeout())??;
+    validate_control(&response, false)?;
+    Ok(response)
 }
 
 pub async fn restart() -> Result<Response> {
