@@ -15,20 +15,26 @@ use eclipsectl::{
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    num::NonZeroUsize,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
-use tokio::{sync::Mutex, task::JoinHandle};
+use tokio::{
+    sync::{Mutex, Semaphore},
+    task::JoinHandle,
+};
 
 #[derive(Default)]
 struct StateData {
     initialize: AtomicUsize,
     calls: Mutex<Vec<(String, String, Value)>>,
     delay: Mutex<Duration>,
-    read_files: Mutex<HashSet<String>>,
+    read_files: Mutex<HashSet<(String, String)>>,
+    debug_selection: Mutex<HashSet<String>>,
+    hold: Mutex<Option<Arc<Semaphore>>>,
     replies: Mutex<HashMap<String, VecDeque<Value>>>,
 }
 
@@ -79,9 +85,13 @@ async fn handler(
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let result = match request["method"].as_str().unwrap_or("") {
         "initialize" => {
-            state.initialize.fetch_add(1, Ordering::SeqCst);
+            let count = state.initialize.fetch_add(1, Ordering::SeqCst);
             let response = json!({"jsonrpc":"2.0", "id":id, "result":{"protocolVersion":"2025-03-26", "capabilities":{"tools":{}}, "serverInfo":{"name":"eclipse-mock","version":"1"}}});
-            return ([("mcp-session-id", "test-session")], Json(response)).into_response();
+            return (
+                [("mcp-session-id", format!("test-session-{count}"))],
+                Json(response),
+            )
+                .into_response();
         }
         "notifications/initialized" | "notifications/cancelled" => {
             return StatusCode::ACCEPTED.into_response();
@@ -95,7 +105,16 @@ async fn handler(
                 .lock()
                 .await
                 .push((server.clone(), tool.clone(), args.clone()));
-            let file = args["filePath"].as_str().unwrap_or("").to_owned();
+            let session_id = headers
+                .get("mcp-session-id")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            let file = (
+                session_id.clone(),
+                args["filePath"].as_str().unwrap_or("").to_owned(),
+            );
             if tool == "readJava" {
                 state.read_files.lock().await.insert(file.clone());
             }
@@ -104,6 +123,20 @@ async fn handler(
             }
             if tool == "writeJava" && !state.read_files.lock().await.contains(&file) {
                 return Json(json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"Read required"}],"isError":true}})).into_response();
+            }
+            if args["threadName"] == "selected-by-test" {
+                state
+                    .debug_selection
+                    .lock()
+                    .await
+                    .insert(session_id.clone());
+            }
+            if args["maxDepth"] == 7 && !state.debug_selection.lock().await.contains(&session_id) {
+                return Json(json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"Select a thread"}],"isError":true}})).into_response();
+            }
+            if args["containingText"] == "held" {
+                let hold = state.hold.lock().await.clone().unwrap();
+                hold.acquire().await.unwrap().forget();
             }
             let delay = *state.delay.lock().await;
             tokio::time::sleep(delay).await;
@@ -860,5 +893,123 @@ async fn debug_wait_keeps_the_session_locked_until_suspension() {
             .collect::<Vec<_>>(),
         ["getDebugStatus", "getDebugStatus", "getVariables"]
     );
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn failed_initializations_leave_no_session_entries() {
+    let mock = Mock::start().await;
+    let pool = Pool::with_limits(NonZeroUsize::new(1).unwrap(), Duration::from_secs(60));
+    for id in 0..8 {
+        let config = Config {
+            bearer_token: Some(format!("rejected-token-{id}")),
+            ..mock.config.clone()
+        };
+        let outcome = pool.call(&config, &search("query")).await;
+        assert_eq!(outcome.error.unwrap().code, "connection_failed");
+    }
+    let report = pool.sessions_report(true).result.unwrap();
+    assert_eq!(report["sessions"], json!([]));
+    assert_eq!(report["connection_failures"], 8);
+    assert_eq!(report["capacity_rejections"], 0);
+    assert!(pool.call(&mock.config, &search("healthy")).await.ok);
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn reservations_survive_sweeps_and_capacity_pressure() {
+    let mock = Mock::start().await;
+    let hold = Arc::new(Semaphore::new(0));
+    *mock.state.hold.lock().await = Some(hold.clone());
+    let pool = Arc::new(Pool::with_limits(
+        NonZeroUsize::new(1).unwrap(),
+        Duration::ZERO,
+    ));
+    let active = {
+        let pool = pool.clone();
+        let config = mock.config.clone();
+        tokio::spawn(async move { pool.call(&config, &search("held")).await })
+    };
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while mock.state.calls.lock().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let queued = {
+        let pool = pool.clone();
+        let config = mock.config.clone();
+        tokio::spawn(async move { pool.call(&config, &search("queued")).await })
+    };
+    let snapshot = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let report = pool.sessions_report(true).result.unwrap();
+            if report["sessions"][0]["queued"] == 1 {
+                break report;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(snapshot["sessions"][0]["state"], "active");
+    assert_eq!(snapshot["sessions"][0]["requests"], 2);
+    pool.prune_idle().await;
+    let refused = pool
+        .call(&mock.config, &call("debug status", json!({})))
+        .await;
+    assert_eq!(refused.error.unwrap().code, "session_pool_full");
+    assert_eq!(mock.state.calls.lock().await.len(), 1);
+    hold.add_permits(1);
+    assert!(active.await.unwrap().ok);
+    assert!(queued.await.unwrap().ok);
+    assert_eq!(mock.state.initialize.load(Ordering::SeqCst), 1);
+
+    // Reading the report must not expire or touch the slot.
+    assert_eq!(
+        pool.sessions_report(true).result.unwrap()["sessions"][0]["state"],
+        "idle"
+    );
+    pool.prune_idle().await;
+    let report = pool.sessions_report(true).result.unwrap();
+    assert_eq!(report["sessions"], json!([]));
+    assert_eq!(report["expired"], 1);
+    assert!(pool.call(&mock.config, &search("reconnected")).await.ok);
+    assert_eq!(mock.state.initialize.load(Ordering::SeqCst), 2);
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn capacity_evicts_oldest_idle_sessions_and_context_must_be_reestablished() {
+    let mock = Mock::start().await;
+    let pool = Pool::with_limits(NonZeroUsize::new(2).unwrap(), Duration::from_secs(60));
+    let run = |op| pool.call(&mock.config, op);
+    let read = call("java read", json!({"filePath":"src/Main.java"}));
+    let write = call(
+        "java write",
+        json!({"filePath":"src/Main.java","newSource":"public void added() {}"}),
+    );
+    let select = call(
+        "debug thread-select",
+        json!({"threadName":"selected-by-test"}),
+    );
+    let stacktrace = call("debug stacktrace", json!({"maxDepth":7}));
+    assert!(run(&read).await.ok);
+    assert!(run(&write).await.ok);
+    assert!(run(&select).await.ok);
+    assert!(run(&stacktrace).await.ok);
+    let evict_java = search("evict Java");
+    assert!(run(&evict_java).await.ok);
+    assert!(!run(&write).await.ok);
+    assert!(!run(&stacktrace).await.ok);
+    assert!(run(&select).await.ok);
+    assert!(run(&stacktrace).await.ok);
+    assert!(run(&read).await.ok);
+    assert!(run(&write).await.ok);
+    let report = pool.sessions_report(true).result.unwrap();
+    assert_eq!(report["evicted"], 3);
+    assert_eq!(report["expired"], 0);
+    assert_eq!(mock.state.initialize.load(Ordering::SeqCst), 5);
     pool.close().await;
 }

@@ -14,19 +14,39 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc};
-use tokio::sync::Mutex;
+use std::{num::NonZeroUsize, time::Duration};
+mod pool;
+
+pub use pool::print_sessions;
+use pool::{Cache, SessionKey, close_session};
 
 pub(crate) type Session = RunningService<RoleClient, ()>;
-type Slot = Arc<Mutex<Option<Session>>>;
-
-#[derive(Default)]
 pub struct Pool {
-    sessions: Mutex<HashMap<[u8; 32], Slot>>,
+    sessions: Cache,
+}
+
+impl Default for Pool {
+    fn default() -> Self {
+        Self::with_limits(pool::CAPACITY, pool::IDLE_TIMEOUT)
+    }
 }
 
 impl Pool {
-    async fn slot(&self, config: &Config, server: Server) -> Slot {
+    pub fn with_limits(capacity: NonZeroUsize, idle_timeout: Duration) -> Self {
+        Self {
+            sessions: Cache::new(capacity, idle_timeout),
+        }
+    }
+
+    pub fn sessions_report(&self, running: bool) -> Response {
+        self.sessions.report(running)
+    }
+
+    pub async fn prune_idle(&self) {
+        self.sessions.prune().await;
+    }
+
+    fn session_key(config: &Config, server: Server) -> SessionKey {
         let mut hash = Sha256::new();
         for part in [
             // Match the base URL used to construct the transport's endpoint.
@@ -39,12 +59,7 @@ impl Pool {
         }
         // Connection timeout is part of transport configuration, operation timeout is per call.
         hash.update(config.connect_timeout.to_be_bytes());
-        self.sessions
-            .lock()
-            .await
-            .entry(hash.finalize().into())
-            .or_insert_with(|| Arc::new(Mutex::new(None)))
-            .clone()
+        hash.finalize().into()
     }
 
     pub(crate) async fn connect(config: &Config, server: Server) -> Result<Session> {
@@ -83,10 +98,15 @@ impl Pool {
         {
             return Response::error("invalid_request", e.to_string());
         }
-        let slot = self.slot(config, op.server).await;
-        // Waiting for a session is bounded separately; the operation gets its complete budget after acquiring it.
-        let mut session = match tokio::time::timeout(config.operation_duration(), slot.lock()).await
+        let mut lease = match self
+            .sessions
+            .reserve(Self::session_key(config, op.server), op.server)
         {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        // Waiting for a session is bounded separately; the operation gets its complete budget after acquiring it.
+        let mut session = match lease.lock(config.operation_duration()).await {
             Ok(guard) => guard,
             Err(_) => {
                 return Response::error("queue_timeout", "Timed out waiting for the MCP session");
@@ -96,6 +116,7 @@ impl Pool {
             match Self::connect(config, op.server).await {
                 Ok(connected) => *session = Some(connected),
                 Err(e) => {
+                    self.sessions.connection_failed();
                     return Response::error("connection_failed", config.redact(format!("{e:#}")));
                 }
             }
@@ -140,7 +161,7 @@ impl Pool {
             )
         }) && let Some(old) = session.take()
         {
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), old.cancel()).await;
+            close_session(old).await;
         }
         outcome
     }
@@ -213,16 +234,25 @@ impl Pool {
         if let Err(e) = config.validate() {
             return Response::error("invalid_config", e.to_string());
         }
-        let slot = self.slot(config, Server::EclipseIde).await;
-        let mut session = match tokio::time::timeout(config.operation_duration(), slot.lock()).await
+        let server = Server::EclipseIde;
+        let mut lease = match self
+            .sessions
+            .reserve(Self::session_key(config, server), server)
         {
+            Ok(lease) => lease,
+            Err(response) => return response,
+        };
+        let mut session = match lease.lock(config.operation_duration()).await {
             Ok(guard) => guard,
             Err(_) => return Response::error("queue_timeout", "MCP session is busy"),
         };
         if session.is_none() {
             match Self::connect(config, Server::EclipseIde).await {
                 Ok(connected) => *session = Some(connected),
-                Err(e) => return Response::error("connection_failed", config.redact(format!("{e:#}. Check Eclipse, its HTTP bind address, port, token and firewall. WSL NAT requires the Windows host IP; mirrored networking can use localhost."))),
+                Err(e) => {
+                    self.sessions.connection_failed();
+                    return Response::error("connection_failed", config.redact(format!("{e:#}. Check Eclipse, its HTTP bind address, port, token and firewall. WSL NAT requires the Windows host IP; mirrored networking can use localhost.")));
+                }
             }
         }
         let Some(active) = session.as_ref() else {
@@ -233,7 +263,9 @@ impl Pool {
                 json!({"configuration":"ok", "daemon":"ok", "mcp":"ok", "eclipse_url":config.eclipse_url, "authentication_configured":config.bearer_token.is_some(), "tools":tools.len(), "wsl":crate::paths::is_wsl()}),
             ),
             _ => {
-                *session = None;
+                if let Some(old) = session.take() {
+                    close_session(old).await;
+                }
                 Response::error(
                     "health_check_failed",
                     "MCP tools/list failed; check the Eclipse plugin",
@@ -243,12 +275,6 @@ impl Pool {
     }
 
     pub async fn close(&self) {
-        let slots = std::mem::take(&mut *self.sessions.lock().await);
-        for (_, slot) in slots {
-            if let Some(session) = slot.lock().await.take() {
-                let _ =
-                    tokio::time::timeout(std::time::Duration::from_secs(2), session.cancel()).await;
-            }
-        }
+        self.sessions.close().await;
     }
 }

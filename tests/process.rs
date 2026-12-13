@@ -158,7 +158,11 @@ async fn explicit_argument_forms_reach_the_mock_plugin() {
 
     let app = Router::new().route("/mcp/{server}", post(|Json(request): Json<Value>| async move {
         let result = match request["method"].as_str().unwrap() {
-            "initialize" => json!({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"arguments-mock","version":"1"}}),
+            "initialize" => {
+                let result = json!({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"arguments-mock","version":"1"}});
+                return ([("mcp-session-id", "ipc-report-private-session")],
+                    Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result}))).into_response();
+            }
             "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
             "tools/call" => json!({"content":[],"structuredContent":request["params"]["arguments"]}),
             method => panic!("unexpected method: {method}"),
@@ -227,6 +231,8 @@ async fn explicit_argument_forms_reach_the_mock_plugin() {
         argv.extend([
             "--eclipse-url",
             &url,
+            "--bearer-token",
+            "ipc-report-private-token",
             "--connect-timeout",
             "2",
             "--operation-timeout",
@@ -234,6 +240,43 @@ async fn explicit_argument_forms_reach_the_mock_plugin() {
         ]);
         let response = sandbox.json(&argv).await;
         assert_eq!(response["result"]["structuredContent"], expected);
+    }
+    let report = sandbox.json(&["daemon", "sessions"]).await;
+    let sessions = report["result"]["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 3);
+    assert!(
+        sessions
+            .iter()
+            .all(|slot| slot["state"] == "idle" && slot["queued"] == 0)
+    );
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|slot| slot["requests"].as_u64().unwrap())
+            .sum::<u64>(),
+        8
+    );
+    let text = sandbox
+        .command()
+        .args(["daemon", "sessions"])
+        .output()
+        .await
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("eclipse-ide  idle"));
+    let structured = serde_json::to_string(&report).unwrap();
+    for output in [text.as_str(), structured.as_str()] {
+        for secret in [
+            &url,
+            "ipc-report-private-token",
+            "ipc-report-private-session",
+            "Main.java",
+            "Demo",
+            "contract_fingerprint",
+        ] {
+            assert!(!output.contains(secret), "unexpectedly exposed {secret}");
+        }
     }
     server.abort();
 }
@@ -542,7 +585,7 @@ async fn simultaneous_autostart_uses_one_daemon() {
 #[tokio::test]
 async fn status_and_stop_succeed_without_starting_an_absent_daemon() {
     let sandbox = Sandbox::new();
-    for action in ["status", "stop"] {
+    for action in ["status", "sessions", "stop"] {
         let response = sandbox.json(&["daemon", action]).await;
         assert_eq!(response["result"]["running"], false);
         assert!(!sandbox.runtime_dir().exists());

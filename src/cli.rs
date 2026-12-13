@@ -312,6 +312,7 @@ pub fn command() -> Command {
                 .subcommand_required(true)
                 .subcommands([
                     Command::new("status").about("Show whether the daemon is running"),
+                    Command::new("sessions").about("Show MCP sessions held by the daemon"),
                     Command::new("stop").about("Stop the daemon"),
                     Command::new("restart").about("Restart the daemon"),
                     Command::new("serve").hide(true),

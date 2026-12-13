@@ -64,11 +64,15 @@ fn main() {
         }
     };
     let (name, args) = cli::selected(&matches);
-    if matches.get_flag("json")
-        || name != "doctor"
-        || !args.get_flag("compatibility")
-        || !compatibility::print(&response, matches.get_flag("verbose"))
-    {
+    let printed = !matches.get_flag("json")
+        && match name.as_str() {
+            "doctor" if args.get_flag("compatibility") => {
+                compatibility::print(&response, matches.get_flag("verbose"))
+            }
+            "daemon sessions" => eclipsectl::mcp::print_sessions(&response),
+            _ => false,
+        };
+    if !printed {
         emit(&response, matches.get_flag("json"));
     }
     std::process::exit(if response.ok {
@@ -98,6 +102,7 @@ async fn execute(matches: &clap::ArgMatches) -> Result<Response> {
             Ok(Response::success(json!({"stopped":true})))
         }
         "daemon status" => daemon::status().await,
+        "daemon sessions" => daemon::sessions().await,
         "daemon stop" => daemon::stop().await,
         "daemon restart" => daemon::restart().await,
         "agent install" => {

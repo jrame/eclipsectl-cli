@@ -477,6 +477,14 @@ pub async fn status() -> Result<Response> {
         .unwrap_or_else(|| Response::success(json!({"running": false}))))
 }
 
+pub async fn sessions() -> Result<Response> {
+    let path = runtime_dir()?;
+    let Some((_, mut stream)) = status_at(&path, Duration::from_secs(2)).await? else {
+        return Ok(Pool::default().sessions_report(false));
+    };
+    send_operation(&mut stream, Action::Sessions, Duration::from_secs(2)).await
+}
+
 pub async fn stop() -> Result<Response> {
     let path = runtime_dir()?;
     Ok(shutdown_at(&path)
@@ -570,6 +578,8 @@ pub async fn serve_at(path: &Path, idle_timeout: Duration) -> Result<()> {
     let mut tasks = JoinSet::new();
     let mut last_activity = Instant::now();
     let mut tick = tokio::time::interval(Duration::from_millis(100));
+    let mut sweep_tick = tokio::time::interval(Duration::from_secs(15));
+    let mut sweeper = JoinSet::new();
     tracing::info!("daemon ready");
     loop {
         tokio::select! {
@@ -586,12 +596,18 @@ pub async fn serve_at(path: &Path, idle_timeout: Duration) -> Result<()> {
             },
             Some(_) = tasks.join_next(), if !tasks.is_empty() => { last_activity = Instant::now(); },
             _ = tick.tick() => { if tasks.is_empty() && last_activity.elapsed() >= idle_timeout { break; } },
+            _ = sweep_tick.tick(), if sweeper.is_empty() => {
+                let pool = pool.clone();
+                sweeper.spawn(async move { pool.prune_idle().await });
+            },
+            Some(_) = sweeper.join_next(), if !sweeper.is_empty() => {},
             _ = notify.notified() => { if stopping.load(Ordering::Acquire) { break; } },
             _ = shutdown_signal() => { break; },
         }
     }
     drop(listener);
     while tasks.join_next().await.is_some() {}
+    while sweeper.join_next().await.is_some() {}
     pool.close().await;
     #[cfg(unix)]
     {
@@ -675,6 +691,7 @@ async fn handle(
                 Response::error("invalid_request", "Expected an operation after status")
             }
             Action::Call { config, call } => pool.call(&config, &call).await,
+            Action::Sessions => pool.sessions_report(true),
             Action::Doctor { config } => pool.doctor(&config).await,
             Action::DoctorCompatibility { config } => crate::compatibility::check(&config).await,
         }

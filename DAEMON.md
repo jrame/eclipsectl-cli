@@ -4,6 +4,7 @@ A normal command starts the same executable as `eclipsectl daemon serve` if need
 
 ```sh
 eclipsectl daemon status
+eclipsectl daemon sessions
 eclipsectl daemon stop
 eclipsectl daemon restart
 eclipsectl daemon serve --verbose
@@ -24,13 +25,33 @@ Each request carries its effective connection configuration. Sessions are keyed 
 
 Calls sharing a session are serialized to preserve read gates and debug context. Different sessions can progress concurrently. Credentials stay in memory and private IPC; they are not written into metadata or process arguments.
 
+The pool holds up to 64 session slots. Slots with queued or active work stay
+reserved, including during polling. An idle session expires after 120 seconds
+unused. The daemon checks this on new reservations and every 15 seconds. At
+capacity it can evict the least recently used idle session immediately. If all
+slots are reserved, a request for a new session returns `session_pool_full`.
+Failed connections leave no empty slot once their callers finish. Transport
+closure is bounded to two seconds per session and completed outside the pool
+lock.
+
+`daemon sessions` takes a snapshot without starting an absent daemon or
+refreshing any MCP session. The text and JSON reports show only the server,
+slot state, seconds since creation or the last completed reservation, queued
+requests, request counts and pool counters. An active slot owns the session
+lock, including during setup and polling. A reserved slot has callers waiting
+to take it. The daemon may report an idle slot until its next expiration sweep.
+
+After expiration or capacity eviction, the next request opens a new connection.
+Re-establish the selected debug thread and frame as needed. Run `java read`
+again before continuing an edit that depends on the session's read gate.
+
 ## Protocol and failures
 
-IPC frames use a four-byte big-endian length followed by UTF-8 JSON, limited to 64 MiB per frame. Requests include a version and an action (`status`, `shutdown`, `doctor`, `doctor_compatibility`, `call`). Responses share the CLI's `ok/result/error` envelope. Partial reads and payloads above 100 KiB are supported.
+IPC frames use a four-byte big-endian length followed by UTF-8 JSON, limited to 64 MiB per frame. Requests include a version and an action (`status`, `shutdown`, `sessions`, `doctor`, `doctor_compatibility`, `call`). Responses share the CLI's `ok/result/error` envelope. Partial reads and payloads above 100 KiB are supported.
 
-The version 1 `status` response reports the daemon release version, its operation protocol version (currently 3) and `contract_fingerprint`. This fingerprint is the SHA-256 digest of the compiled JSON registry with object keys and operation entries sorted. JSON formatting, line endings and the order of operation entries do not affect it. Argument array order is preserved. Incompatible operation semantics outside the registry require a protocol version change.
+The version 1 `status` response reports the daemon release version, its operation protocol version (currently 4) and `contract_fingerprint`. This fingerprint is the SHA-256 digest of the compiled JSON registry with object keys and operation entries sorted. JSON formatting, line endings and the order of operation entries do not affect it. Argument array order is preserved. Incompatible operation semantics outside the registry require a protocol version change.
 
-The CLI checks all three fields before sending a `doctor`, `doctor_compatibility` or `call` frame with credentials on the same connection. Run `eclipsectl daemon restart` if the version, protocol or fingerprint is incompatible.
+The CLI checks all three fields on the same connection before sending a `sessions`, `doctor`, `doctor_compatibility` or `call` frame. Run `eclipsectl daemon restart` if the version, protocol or fingerprint is incompatible.
 
 The compatibility action opens separate read-only catalog sessions in parallel.
 It caps initialization at 5 seconds and catalog listing at 10 seconds or 64 pages per
