@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail};
 use clap::ArgMatches;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::{IsTerminal, Read},
@@ -124,12 +125,27 @@ pub struct Call {
     pub arguments: Map<String, Value>,
 }
 
+const REGISTRY: &str = include_str!("operations.json");
+
 pub fn inventory() -> &'static [Operation] {
     static INVENTORY: OnceLock<Vec<Operation>> = OnceLock::new();
-    INVENTORY.get_or_init(|| {
-        serde_json::from_str(include_str!("operations.json"))
-            .expect("valid compiled operation inventory")
-    })
+    INVENTORY
+        .get_or_init(|| serde_json::from_str(REGISTRY).expect("valid compiled operation inventory"))
+}
+
+fn fingerprint(registry: &str) -> String {
+    let mut entries: Vec<Value> = serde_json::from_str(registry).expect("valid operation registry");
+    for entry in &mut entries {
+        entry.sort_all_objects();
+    }
+    entries.sort_unstable_by(|a, b| a["command"].as_str().cmp(&b["command"].as_str()));
+    let canonical = serde_json::to_vec(&entries).expect("serializable operation registry");
+    format!("{:x}", Sha256::digest(canonical))
+}
+
+pub fn contract_fingerprint() -> &'static str {
+    static FINGERPRINT: OnceLock<String> = OnceLock::new();
+    FINGERPRINT.get_or_init(|| fingerprint(REGISTRY))
 }
 
 pub fn find(command: &str) -> Result<&'static Operation> {
@@ -399,6 +415,27 @@ impl Operation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fingerprint_ignores_json_format_and_operation_order() {
+        let first =
+            r#"[{"command":"one","args":[{"name":"first"},{"name":"second"}]},{"command":"two"}]"#;
+        let formatted = concat!(
+            "[\r\n  { \"command\": \"two\" },\r\n",
+            "  { \"args\": [{ \"name\": \"first\" }, { \"name\": \"second\" }], \"command\": \"one\" }\r\n]",
+        );
+        assert_eq!(super::fingerprint(first), super::fingerprint(formatted));
+        let reordered_args = first.replace(
+            r#"{"name":"first"},{"name":"second"}"#,
+            r#"{"name":"second"},{"name":"first"}"#,
+        );
+        assert_ne!(
+            super::fingerprint(first),
+            super::fingerprint(&reordered_args)
+        );
+        let changed = formatted.replace("second", "third");
+        assert_ne!(super::fingerprint(first), super::fingerprint(&changed));
+    }
+
     use super::*;
     use crate::config::Config;
     use serde_json::json;

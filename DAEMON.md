@@ -9,7 +9,7 @@ eclipsectl daemon restart
 eclipsectl daemon serve --verbose
 ```
 
-`status` and `stop` return exit code 0 with `running: false` when the endpoint is absent, including a stale Unix socket without a listener. Neither command starts a daemon. The daemon acknowledges `stop` before draining active calls. `restart` waits up to 15 seconds for the daemon to release its lifetime lock, then starts a replacement if needed. A rejected or failed shutdown ends the restart. After a CLI upgrade, `restart` can stop an older daemon that still understands the current IPC protocol.
+`status` and `stop` return exit code 0 with `running: false` when the endpoint is absent, including a stale Unix socket without a listener. Neither command starts a daemon. The daemon acknowledges `stop` before draining active calls. `restart` waits up to 15 seconds for the daemon to release its lifetime lock, then starts a replacement if needed. A rejected or failed shutdown ends the restart. After a CLI upgrade, `stop` and `restart` still use the version 1 shutdown request, including for daemons that predate contract fingerprints.
 
 ## Lifecycle and isolation
 
@@ -26,7 +26,11 @@ Calls sharing a session are serialized to preserve read gates and debug context.
 
 ## Protocol and failures
 
-IPC version 1: four-byte big-endian length followed by UTF-8 JSON, limited to 64 MiB per frame. Requests include protocol version and action (`status`, `shutdown`, `doctor`, `call`). Responses share the CLI's `ok/result/error` envelope. Partial reads and payloads above 100 KiB are supported.
+IPC frames use a four-byte big-endian length followed by UTF-8 JSON, limited to 64 MiB per frame. Requests include a version and an action (`status`, `shutdown`, `doctor`, `call`). Responses share the CLI's `ok/result/error` envelope. Partial reads and payloads above 100 KiB are supported.
+
+The version 1 `status` response reports the daemon release version, its operation protocol version (currently 2) and `contract_fingerprint`. This fingerprint is the SHA-256 digest of the compiled JSON registry with object keys and operation entries sorted. JSON formatting, line endings and the order of operation entries do not affect it. Argument array order is preserved. Incompatible operation semantics outside the registry require a protocol version change.
+
+The CLI checks all three fields before sending a `doctor` or `call` frame with credentials on the same connection. Run `eclipsectl daemon restart` if the version, protocol or fingerprint is incompatible.
 
 Daemon errors exit with code 1. The error code appears in `error.code` with `--json` and on stderr in text mode.
 
@@ -39,6 +43,7 @@ Daemon errors exit with code 1. The error code appears in `error.code` with `--j
 | `daemon_communication_failed` | Sending the request or reading the reply failed after connecting. |
 | `daemon_invalid_response` | The reply was incomplete, malformed or missing required control fields. |
 | `protocol_mismatch` | The daemon reported an incompatible IPC protocol, or its status identified a different protocol or CLI version. |
+| `daemon_contract_mismatch` | The daemon status lacks a contract fingerprint or reports a different compiled registry. |
 | `daemon_status_rejected` | The daemon refused the status request. |
 | `daemon_stop_rejected` | The daemon refused the shutdown request. |
 | `daemon_drain_timeout` | The daemon still held its lifetime lock after the restart wait. |

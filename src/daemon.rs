@@ -1,6 +1,7 @@
 use crate::{
     ipc::{self, Action, Request, Response},
     mcp::Pool,
+    operations::contract_fingerprint,
 };
 use anyhow::{Context, Result, bail};
 use fs2::FileExt;
@@ -192,10 +193,16 @@ async fn connect(path: &Path) -> Result<Connection> {
 }
 
 pub async fn exchange_at(path: &Path, action: Action, timeout: Duration) -> Result<Response> {
+    if !action.is_control() {
+        let (_, mut stream) = status_at(path, Duration::from_secs(2))
+            .await?
+            .ok_or_else(endpoint_disappeared)?;
+        return send_operation(&mut stream, action, timeout).await;
+    }
     exchange_request_at(
         path,
         Request {
-            version: ipc::VERSION,
+            version: ipc::CONTROL_VERSION,
             action,
         },
         timeout,
@@ -208,56 +215,116 @@ pub async fn exchange_request_at(
     request: Request,
     timeout: Duration,
 ) -> Result<Response> {
+    if !request.action.is_control() {
+        bail!("Operation requests require daemon negotiation");
+    }
     tokio::time::timeout(timeout, async {
         let mut stream = connect(path).await?;
-        ipc::write_frame(&mut stream, &request).await.map_err(|_| {
-            DaemonError::new("daemon_communication_failed", "Cannot send daemon request")
-        })?;
-        ipc::read_frame(&mut stream)
-            .await
-            .map_err(|error| match error.downcast::<io::Error>() {
-                Ok(source) if source.kind() != io::ErrorKind::UnexpectedEof => DaemonError {
-                    source: Some(source),
-                    ..DaemonError::new("daemon_communication_failed", "Cannot read daemon response")
-                },
-                _ => invalid_response(),
-            })
-            .map_err(Into::into)
+        exchange(&mut stream, request).await
     })
     .await
-    .map_err(|_| {
-        DaemonError::new(
-            "daemon_timeout",
-            "Daemon communication timed out; an operation may still be running",
-        )
-    })?
+    .map_err(|_| communication_timeout())?
+}
+
+async fn exchange(stream: &mut Connection, request: Request) -> Result<Response> {
+    ipc::write_frame(stream, &request).await.map_err(|_| {
+        DaemonError::new("daemon_communication_failed", "Cannot send daemon request")
+    })?;
+    ipc::read_frame(stream)
+        .await
+        .map_err(|error| match error.downcast::<io::Error>() {
+            Ok(source) if source.kind() != io::ErrorKind::UnexpectedEof => DaemonError {
+                source: Some(source),
+                ..DaemonError::new("daemon_communication_failed", "Cannot read daemon response")
+            },
+            _ => invalid_response(),
+        })
+        .map_err(Into::into)
+}
+
+async fn send_operation(
+    stream: &mut Connection,
+    action: Action,
+    timeout: Duration,
+) -> Result<Response> {
+    // A failed exchange is never retried: it may already have executed a write.
+    tokio::time::timeout(
+        timeout,
+        exchange(
+            stream,
+            Request {
+                version: ipc::VERSION,
+                action,
+            },
+        ),
+    )
+    .await
+    .map_err(|_| communication_timeout())?
+}
+
+fn communication_timeout() -> DaemonError {
+    DaemonError::new(
+        "daemon_timeout",
+        "Daemon communication timed out; an operation may still be running",
+    )
+}
+
+fn endpoint_disappeared() -> DaemonError {
+    DaemonError::new("daemon_absent", "Daemon endpoint disappeared after startup")
 }
 
 fn invalid_response() -> DaemonError {
     DaemonError::new("daemon_invalid_response", "Invalid daemon response")
 }
 
-async fn control_at(path: &Path, action: Action, timeout: Duration) -> Result<Option<Response>> {
-    let status = matches!(action, Action::Status);
-    let response = match exchange_at(path, action, timeout).await {
-        Ok(response) => response,
-        Err(error)
-            if error
-                .downcast_ref::<DaemonError>()
-                .is_some_and(|error| error.code() == "daemon_absent") =>
-        {
-            return Ok(None);
+fn daemon_absent(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<DaemonError>()
+        .is_some_and(|error| error.code() == "daemon_absent")
+}
+
+async fn status_at(path: &Path, timeout: Duration) -> Result<Option<(Response, Connection)>> {
+    tokio::time::timeout(timeout, async {
+        let mut stream = match connect(path).await {
+            Ok(stream) => stream,
+            Err(error) if daemon_absent(&error) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let response = exchange(
+            &mut stream,
+            Request {
+                version: ipc::CONTROL_VERSION,
+                action: Action::Status,
+            },
+        )
+        .await?;
+        validate_control(&response, true)?;
+        Ok(Some((response, stream)))
+    })
+    .await
+    .map_err(|_| communication_timeout())?
+}
+
+async fn shutdown_at(path: &Path) -> Result<Option<Response>> {
+    match exchange_at(path, Action::Shutdown, Duration::from_secs(3)).await {
+        Ok(response) => {
+            validate_control(&response, false)?;
+            Ok(Some(response))
         }
-        Err(error) => return Err(error),
-    };
+        Err(error) if daemon_absent(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn validate_control(response: &Response, status: bool) -> Result<()> {
     if response.ok == response.error.is_some() || response.ok != response.result.is_some() {
         return Err(invalid_response().into());
     }
-    if let Some(error) = response.error {
+    if let Some(error) = &response.error {
         if error.code == "protocol_mismatch" {
             return Err(DaemonError::new(
                 "protocol_mismatch",
-                "CLI and daemon protocol versions differ",
+                "CLI and daemon protocol versions differ; run eclipsectl daemon restart",
             )
             .into());
         }
@@ -283,17 +350,34 @@ async fn control_at(path: &Path, action: Action, timeout: Duration) -> Result<Op
         {
             return Err(invalid_response().into());
         }
+        let fingerprint = value["contract_fingerprint"].as_str();
+        if protocol == u64::from(ipc::CONTROL_VERSION)
+            && fingerprint.is_none()
+            && version == env!("CARGO_PKG_VERSION")
+        {
+            return Err(contract_mismatch().into());
+        }
         if protocol != u64::from(ipc::VERSION) || version != env!("CARGO_PKG_VERSION") {
             return Err(DaemonError::new(
                 "protocol_mismatch",
-                "Daemon version differs from this CLI; restart the daemon",
+                "Daemon version or protocol differs from this CLI; run eclipsectl daemon restart",
             )
             .into());
+        }
+        if fingerprint != Some(contract_fingerprint()) {
+            return Err(contract_mismatch().into());
         }
     } else if value["stopping"] != true {
         return Err(invalid_response().into());
     }
-    Ok(Some(response))
+    Ok(())
+}
+
+fn contract_mismatch() -> DaemonError {
+    DaemonError::new(
+        "daemon_contract_mismatch",
+        "Daemon operation contract is missing or differs from this CLI; run eclipsectl daemon restart",
+    )
 }
 
 fn lock_contended(error: &io::Error) -> bool {
@@ -305,12 +389,13 @@ fn lock_contended(error: &io::Error) -> bool {
 }
 
 pub async fn ensure_at(path: &Path) -> Result<()> {
+    ensure_connected(path).await.map(|_| ())
+}
+
+async fn ensure_connected(path: &Path) -> Result<(Response, Connection)> {
     prepare_runtime(path)?;
-    if control_at(path, Action::Status, Duration::from_secs(2))
-        .await?
-        .is_some()
-    {
-        return Ok(());
+    if let Some(connected) = status_at(path, Duration::from_secs(2)).await? {
+        return Ok(connected);
     }
     let lock = lock_file(&path.join("startup.lock"))?;
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -318,11 +403,8 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
         match lock.try_lock_exclusive() {
             Ok(()) => break,
             Err(e) if lock_contended(&e) => {
-                if control_at(path, Action::Status, Duration::from_secs(1))
-                    .await?
-                    .is_some()
-                {
-                    return Ok(());
+                if let Some(connected) = status_at(path, Duration::from_secs(1)).await? {
+                    return Ok(connected);
                 }
                 if Instant::now() >= deadline {
                     bail!("Timed out waiting for daemon startup lock");
@@ -332,11 +414,8 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
-    if control_at(path, Action::Status, Duration::from_secs(2))
-        .await?
-        .is_some()
-    {
-        return Ok(());
+    if let Some(connected) = status_at(path, Duration::from_secs(2)).await? {
+        return Ok(connected);
     }
     // No credentials are passed in the process command line or daemon metadata.
     #[cfg(windows)]
@@ -365,13 +444,10 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
         command.spawn().context("Cannot start eclipsectl daemon")?
     };
     loop {
-        if control_at(path, Action::Status, Duration::from_secs(1))
-            .await?
-            .is_some()
-        {
+        if let Some(connected) = status_at(path, Duration::from_secs(1)).await? {
             // Reap an exiting child without keeping the CLI alive for the daemon lifetime.
             let _ = child.try_wait();
-            return Ok(());
+            return Ok(connected);
         }
         if let Some(code) = child.try_wait()? {
             bail!(
@@ -389,28 +465,28 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
 
 pub async fn request(action: Action, timeout: Duration) -> Result<Response> {
     let path = runtime_dir()?;
-    ensure_at(&path).await?;
-    // A failed exchange is never retried: it may already have executed a write.
-    exchange_at(&path, action, timeout).await
+    let (_, mut stream) = ensure_connected(&path).await?;
+    send_operation(&mut stream, action, timeout).await
 }
 
 pub async fn status() -> Result<Response> {
     let path = runtime_dir()?;
-    Ok(control_at(&path, Action::Status, Duration::from_secs(2))
+    Ok(status_at(&path, Duration::from_secs(2))
         .await?
+        .map(|(response, _)| response)
         .unwrap_or_else(|| Response::success(json!({"running": false}))))
 }
 
 pub async fn stop() -> Result<Response> {
     let path = runtime_dir()?;
-    Ok(control_at(&path, Action::Shutdown, Duration::from_secs(3))
+    Ok(shutdown_at(&path)
         .await?
         .unwrap_or_else(|| Response::success(json!({"running": false}))))
 }
 
 pub async fn restart() -> Result<Response> {
     let path = runtime_dir()?;
-    control_at(&path, Action::Shutdown, Duration::from_secs(3)).await?;
+    shutdown_at(&path).await?;
     let deadline = Instant::now() + Duration::from_secs(15);
     // The daemon holds this lock until all active operations have drained.
     prepare_runtime(&path)?;
@@ -430,12 +506,7 @@ pub async fn restart() -> Result<Response> {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    ensure_at(&path).await?;
-    control_at(&path, Action::Status, Duration::from_secs(2))
-        .await?
-        .ok_or_else(|| {
-            DaemonError::new("daemon_absent", "Daemon endpoint disappeared after startup").into()
-        })
+    ensure_connected(&path).await.map(|(response, _)| response)
 }
 
 struct Listener {
@@ -553,21 +624,55 @@ async fn handle(
     stopping: Arc<AtomicBool>,
     notify: Arc<Notify>,
 ) -> Result<()> {
-    let request: Request =
+    let mut request: Request =
         tokio::time::timeout(Duration::from_secs(10), ipc::read_frame(&mut stream)).await??;
-    let reply = if request.version != ipc::VERSION {
+
+    let negotiated =
+        request.version == ipc::CONTROL_VERSION && matches!(request.action, Action::Status);
+    if negotiated {
+        let status = Response::success(json!({
+            "running": true,
+            "pid": std::process::id(),
+            "protocol": ipc::VERSION,
+            "version": env!("CARGO_PKG_VERSION"),
+            "contract_fingerprint": contract_fingerprint(),
+        }));
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            ipc::write_frame(&mut stream, &status),
+        )
+        .await??;
+        // A standalone status client closes the connection after the first reply.
+        request = match tokio::time::timeout(Duration::from_secs(10), ipc::read_frame(&mut stream))
+            .await?
+        {
+            Ok(request) => request,
+            Err(error)
+                if error
+                    .downcast_ref::<io::Error>()
+                    .is_some_and(|e| e.kind() == io::ErrorKind::UnexpectedEof) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+    }
+
+    let reply = if !negotiated
+        && request.version == ipc::CONTROL_VERSION
+        && matches!(request.action, Action::Shutdown)
+    {
+        stopping.store(true, Ordering::Release);
+        Response::success(json!({"stopping":true}))
+    } else if request.version != ipc::VERSION || !negotiated {
         Response::error(
             "protocol_mismatch",
-            "CLI and daemon protocol versions differ; restart the daemon",
+            "Daemon operations require compatible IPC negotiation; run eclipsectl daemon restart",
         )
     } else {
         match request.action {
-            Action::Status => Response::success(
-                json!({"running":true, "pid":std::process::id(), "protocol":ipc::VERSION, "version":env!("CARGO_PKG_VERSION")}),
-            ),
-            Action::Shutdown => {
-                stopping.store(true, Ordering::Release);
-                Response::success(json!({"stopping":true}))
+            Action::Status | Action::Shutdown => {
+                Response::error("invalid_request", "Expected an operation after status")
             }
             Action::Call { config, call } => pool.call(&config, &call).await,
             Action::Doctor { config } => pool.doctor(&config).await,

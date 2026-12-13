@@ -529,6 +529,119 @@ async fn status_and_stop_succeed_without_starting_an_absent_daemon() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn cli_negotiates_on_the_operation_connection_and_restarts_a_legacy_daemon() {
+    use eclipsectl::{
+        ipc::{CONTROL_VERSION, Request, Response, VERSION, read_frame, write_frame},
+        operations::contract_fingerprint,
+    };
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use tokio::{io::AsyncReadExt, net::UnixListener};
+
+    let sandbox = Sandbox::new();
+    let runtime = sandbox.runtime_dir();
+    std::fs::create_dir(&runtime).unwrap();
+    let listener = UnixListener::bind(runtime.join("daemon.sock")).unwrap();
+    let cases = [
+        (
+            VERSION,
+            Some(format!("{:x}", Sha256::digest(b"[]"))),
+            Some("daemon_contract_mismatch"),
+        ),
+        (
+            VERSION + 1,
+            Some(contract_fingerprint().to_owned()),
+            Some("protocol_mismatch"),
+        ),
+        (VERSION + 1, None, Some("protocol_mismatch")),
+        (VERSION, Some(contract_fingerprint().to_owned()), None),
+        (CONTROL_VERSION, None, Some("daemon_contract_mismatch")),
+    ];
+    let fake = async {
+        for (protocol, fingerprint, error) in &cases {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let status: Request = read_frame(&mut stream).await.unwrap();
+            assert_eq!(status.version, CONTROL_VERSION);
+            assert!(matches!(status.action, Action::Status));
+            let mut fields = json!({
+                "running": true,
+                "pid": 1,
+                "protocol": protocol,
+                "version": env!("CARGO_PKG_VERSION"),
+            });
+            if let Some(fingerprint) = fingerprint {
+                fields["contract_fingerprint"] = json!(fingerprint);
+            }
+            write_frame(&mut stream, &Response::success(fields))
+                .await
+                .unwrap();
+            if error.is_some() {
+                assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+            } else {
+                let operation: Request = read_frame(&mut stream).await.unwrap();
+                assert_eq!(operation.version, VERSION);
+                let Action::Call { call, .. } = operation.action else {
+                    panic!("Expected a test class call");
+                };
+                assert_eq!(call.operation, "test class");
+                assert_eq!(call.arguments["className"], "FooTest");
+                assert_eq!(call.arguments["debug"], true);
+                assert_eq!(call.arguments["type"], "junit5");
+                write_frame(&mut stream, &Response::success(json!({"called": true})))
+                    .await
+                    .unwrap();
+            }
+        }
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let request: Request = read_frame(&mut stream).await.unwrap();
+        assert_eq!(request.version, CONTROL_VERSION);
+        assert!(matches!(request.action, Action::Shutdown));
+        drop(listener);
+        write_frame(&mut stream, &Response::success(json!({"stopping": true})))
+            .await
+            .unwrap();
+    };
+    let cli = async {
+        for (_, _, error) in &cases {
+            let output = sandbox
+                .command()
+                .args([
+                    "test", "class", "FooTest", "--debug", "--type", "junit5", "--json",
+                ])
+                .env("ECLIPSE_TOKEN", "compatibility-test-token")
+                .output()
+                .await
+                .unwrap();
+            let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+            if let Some(code) = error {
+                assert_eq!(output.status.code(), Some(1));
+                assert_eq!(reply["error"]["code"], *code);
+                assert!(
+                    reply["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("eclipsectl daemon restart")
+                );
+                assert!(!runtime.join("startup.lock").exists());
+            } else {
+                assert!(output.status.success());
+                assert_eq!(reply["result"]["called"], true);
+            }
+        }
+        let restarted = sandbox.json(&["daemon", "restart"]).await;
+        assert_eq!(restarted["result"]["protocol"], VERSION);
+        assert_eq!(
+            restarted["result"]["contract_fingerprint"],
+            contract_fingerprint()
+        );
+    };
+    tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(fake, cli) })
+        .await
+        .unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn daemon_controls_report_invalid_slow_incompatible_and_refused_replies() {
     use eclipsectl::ipc::{Request, Response, read_frame, write_frame};
     use serde_json::json;
