@@ -57,7 +57,10 @@ fn main() {
                 &format!("{error:#}"),
                 [env_token.as_deref(), cli_token.map(String::as_str)],
             );
-            Response::error("execution_failed", message)
+            let code = error
+                .downcast_ref::<daemon::DaemonError>()
+                .map_or("execution_failed", daemon::DaemonError::code);
+            Response::error(code, message)
         }
     };
     emit(&response, matches.get_flag("json"));

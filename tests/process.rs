@@ -518,6 +518,182 @@ async fn simultaneous_autostart_uses_one_daemon() {
 }
 
 #[tokio::test]
+async fn status_and_stop_succeed_without_starting_an_absent_daemon() {
+    let sandbox = Sandbox::new();
+    for action in ["status", "stop"] {
+        let response = sandbox.json(&["daemon", action]).await;
+        assert_eq!(response["result"]["running"], false);
+        assert!(!sandbox.runtime_dir().exists());
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn daemon_controls_report_invalid_slow_incompatible_and_refused_replies() {
+    use eclipsectl::ipc::{Request, Response, read_frame, write_frame};
+    use serde_json::json;
+    use tokio::net::UnixListener;
+
+    let sandbox = Sandbox::new();
+    let runtime = sandbox.runtime_dir();
+    std::fs::create_dir(&runtime).unwrap();
+    let listener = UnixListener::bind(runtime.join("daemon.sock")).unwrap();
+    let cases = [
+        ("status", "daemon_invalid_response", true),
+        ("status", "daemon_timeout", true),
+        ("status", "protocol_mismatch", true),
+        ("stop", "daemon_stop_rejected", false),
+        ("restart", "daemon_stop_rejected", true),
+    ];
+    let fake = async {
+        for (command, code, _) in cases {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let request: Request = read_frame(&mut stream).await.unwrap();
+            assert!(matches!(
+                (&request.action, command),
+                (Action::Status, "status") | (Action::Shutdown, "stop" | "restart")
+            ));
+            match code {
+                "daemon_invalid_response" => {
+                    stream.write_u32(1).await.unwrap();
+                    stream.write_all(b"{").await.unwrap();
+                }
+                "daemon_timeout" => {
+                    // Keep the stream open until the client reaches its deadline.
+                    use tokio::io::AsyncReadExt;
+                    assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+                }
+                "protocol_mismatch" => {
+                    let reply = Response::success(
+                        json!({"running":true,"pid":1,"protocol":999,"version":"test"}),
+                    );
+                    write_frame(&mut stream, &reply).await.unwrap();
+                }
+                _ => write_frame(
+                    &mut stream,
+                    &Response::error("refused", "private request data"),
+                )
+                .await
+                .unwrap(),
+            }
+        }
+    };
+    let cli = async {
+        for (command, code, json_output) in cases {
+            let mut process = sandbox.command();
+            process.args(["daemon", command]);
+            if json_output {
+                process.arg("--json");
+            }
+            let output = process.output().await.unwrap();
+            assert_eq!(output.status.code(), Some(1));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!stderr.contains("private request data"));
+            if json_output {
+                let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(reply["ok"], false);
+                assert_eq!(reply["error"]["code"], code);
+                assert!(!String::from_utf8_lossy(&output.stdout).contains("private request data"));
+            } else {
+                assert!(output.stdout.is_empty());
+                assert!(stderr.contains("Daemon refused to stop"));
+                assert!(stderr.contains(code));
+            }
+            assert!(!runtime.join("startup.lock").exists());
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), async { tokio::join!(fake, cli) })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn normal_restart_waits_for_an_active_call_and_changes_pid() {
+    use axum::{
+        Json, Router, extract::State, http::StatusCode, response::IntoResponse, routing::post,
+    };
+    use serde_json::json;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let sandbox = Sandbox::new();
+    let before = sandbox.json(&["daemon", "restart"]).await;
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let app = Router::new()
+        .route("/mcp/eclipse-ide", post(|State((started, release)): State<(Arc<Notify>, Arc<Notify>)>, Json(request): Json<Value>| async move {
+            let result = match request["method"].as_str() {
+                Some("initialize") => json!({"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"restart-mock","version":"1"}}),
+                Some("notifications/initialized") => return StatusCode::ACCEPTED.into_response(),
+                Some("tools/list") => {
+                    started.notify_one();
+                    release.notified().await;
+                    json!({"tools":[]})
+                }
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            Json(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).into_response()
+        }))
+        .with_state((started.clone(), release.clone()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let mut server = tokio::task::JoinSet::new();
+    server.spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let doctor = async {
+        let result = sandbox
+            .json(&[
+                "doctor",
+                "--eclipse-url",
+                &url,
+                "--bearer-token",
+                "restart-test-token",
+                "--connect-timeout",
+                "5",
+                "--operation-timeout",
+                "15",
+            ])
+            .await;
+        assert_eq!(result["result"]["mcp"], "ok");
+    };
+    let restart = async {
+        started.notified().await;
+        let mut child = sandbox
+            .command()
+            .args(["daemon", "restart", "--json"])
+            .spawn()
+            .unwrap();
+        let runtime = sandbox.runtime_dir();
+        // The listener stops accepting before the in-flight call and daemon lock are released.
+        loop {
+            if daemon::exchange_at(&runtime, Action::Status, Duration::from_millis(300))
+                .await
+                .is_err()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(child.try_wait().unwrap().is_none());
+        release.notify_one();
+        let output = child.wait_with_output().await.unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let after: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(after["result"]["running"], true);
+        assert_ne!(before["result"]["pid"], after["result"]["pid"]);
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::join!(doctor, restart)
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn restart_recovers_after_daemon_crash() {
     let sandbox = Sandbox::new();
     let before = sandbox.json(&["daemon", "restart"]).await;

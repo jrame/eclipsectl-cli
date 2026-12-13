@@ -369,6 +369,88 @@ async fn ready(path: &std::path::Path) {
 }
 
 #[tokio::test]
+async fn absent_daemon_has_a_distinct_connection_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = daemon::exchange_at(dir.path(), Action::Status, Duration::from_secs(2))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<daemon::DaemonError>().unwrap().code(),
+        "daemon_absent"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_endpoint_distinguishes_stale_socket_and_regular_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("daemon.sock");
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    let stale = daemon::exchange_at(dir.path(), Action::Status, Duration::from_secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        stale.downcast_ref::<daemon::DaemonError>().unwrap().code(),
+        "daemon_absent"
+    );
+    std::fs::remove_file(&socket).unwrap();
+    std::fs::write(&socket, b"preserve").unwrap();
+    let invalid = daemon::exchange_at(dir.path(), Action::Status, Duration::from_secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        invalid
+            .downcast_ref::<daemon::DaemonError>()
+            .unwrap()
+            .code(),
+        "daemon_connection_failed"
+    );
+    assert!(
+        daemon::serve_at(dir.path(), Duration::from_millis(100))
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(socket).unwrap(), b"preserve");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn connected_daemon_errors_do_not_start_a_replacement() {
+    use eclipsectl::ipc::{Request, read_frame};
+    use tokio::{io::AsyncWriteExt, net::UnixListener};
+
+    let dir = tempfile::tempdir().unwrap();
+    let listener = UnixListener::bind(dir.path().join("daemon.sock")).unwrap();
+    let slow = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _: Request = read_frame(&mut stream).await.unwrap();
+        std::future::pending::<()>().await;
+    };
+    let error = tokio::select! {
+        error = daemon::exchange_at(dir.path(), Action::Status, Duration::from_millis(100)) => error.unwrap_err(),
+        _ = slow => unreachable!(),
+    };
+    assert_eq!(
+        error.downcast_ref::<daemon::DaemonError>().unwrap().code(),
+        "daemon_timeout"
+    );
+
+    let corrupt = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _: Request = read_frame(&mut stream).await.unwrap();
+        stream.write_u32(1).await.unwrap();
+        stream.write_all(b"{").await.unwrap();
+    };
+    let (result, ()) = tokio::join!(daemon::ensure_at(dir.path()), corrupt);
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<daemon::DaemonError>().unwrap().code(),
+        "daemon_invalid_response"
+    );
+    assert!(!dir.path().join("startup.lock").exists());
+}
+
+#[tokio::test]
 async fn daemon_handles_large_replies_protocol_versions_and_drains_long_calls() {
     let mock = Mock::start().await;
     let dir = tempfile::tempdir().unwrap();

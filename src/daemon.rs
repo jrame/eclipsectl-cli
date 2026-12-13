@@ -9,6 +9,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
+    io,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -25,6 +26,73 @@ use tokio::{
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 type Connection = Box<dyn Stream>;
+
+#[derive(Debug)]
+pub struct DaemonError {
+    code: &'static str,
+    message: &'static str,
+    source: Option<io::Error>,
+}
+
+impl DaemonError {
+    fn new(code: &'static str, message: &'static str) -> Self {
+        Self {
+            code,
+            message,
+            source: None,
+        }
+    }
+
+    fn connect(source: io::Error) -> Self {
+        let error = if endpoint_missing(&source) {
+            Self::new("daemon_absent", "Daemon endpoint is absent")
+        } else if source.kind() == io::ErrorKind::PermissionDenied {
+            Self::new(
+                "daemon_permission_denied",
+                "Permission denied opening daemon endpoint",
+            )
+        } else if endpoint_busy(&source) {
+            Self::new("daemon_busy", "Daemon endpoint is busy")
+        } else {
+            Self::new("daemon_connection_failed", "Cannot open daemon endpoint")
+        };
+        Self {
+            source: Some(source),
+            ..error
+        }
+    }
+
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+}
+
+impl std::fmt::Display for DaemonError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.message)
+    }
+}
+
+impl std::error::Error for DaemonError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_ref().map(|error| error as _)
+    }
+}
+
+fn endpoint_missing(error: &io::Error) -> bool {
+    #[cfg(unix)]
+    return error.kind() == io::ErrorKind::NotFound;
+    #[cfg(windows)]
+    return error.raw_os_error()
+        == Some(windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND as i32);
+}
+
+fn endpoint_busy(error: &io::Error) -> bool {
+    #[cfg(unix)]
+    return error.kind() == io::ErrorKind::WouldBlock;
+    #[cfg(windows)]
+    return error.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32);
+}
 
 pub fn runtime_dir() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("ECLIPSECTL_RUNTIME_DIR") {
@@ -88,23 +156,38 @@ fn endpoint(path: &Path) -> Result<PathBuf> {
 async fn connect(path: &Path) -> Result<Connection> {
     #[cfg(unix)]
     {
-        Ok(Box::new(
-            tokio::net::UnixStream::connect(endpoint(path)?).await?,
-        ))
+        use std::os::unix::fs::FileTypeExt;
+        let socket = endpoint(path)?;
+        match tokio::net::UnixStream::connect(&socket).await {
+            Ok(stream) => Ok(Box::new(stream)),
+            Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+                match fs::symlink_metadata(&socket) {
+                    Ok(metadata) if metadata.file_type().is_socket() => Err(DaemonError {
+                        source: Some(error),
+                        ..DaemonError::new("daemon_absent", "Daemon socket has no listener")
+                    }
+                    .into()),
+                    Ok(_) => Err(DaemonError::connect(error).into()),
+                    Err(error) => Err(DaemonError::connect(error).into()),
+                }
+            }
+            Err(error) => Err(DaemonError::connect(error).into()),
+        }
     }
     #[cfg(windows)]
     {
         let name = endpoint(path)?;
-        for _ in 0..100 {
+        let mut retries = 99;
+        loop {
             match tokio::net::windows::named_pipe::ClientOptions::new().open(&name) {
                 Ok(client) => return Ok(Box::new(client)),
-                Err(e) if e.raw_os_error() == Some(231) => {
-                    tokio::time::sleep(Duration::from_millis(10)).await
+                Err(e) if endpoint_busy(&e) && retries > 0 => {
+                    retries -= 1;
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                Err(e) => return Err(e.into()),
+                Err(e) => return Err(DaemonError::connect(e).into()),
             }
         }
-        bail!("Daemon pipe is busy")
     }
 }
 
@@ -127,47 +210,119 @@ pub async fn exchange_request_at(
 ) -> Result<Response> {
     tokio::time::timeout(timeout, async {
         let mut stream = connect(path).await?;
-        ipc::write_frame(&mut stream, &request).await?;
-        ipc::read_frame(&mut stream).await
+        ipc::write_frame(&mut stream, &request).await.map_err(|_| {
+            DaemonError::new("daemon_communication_failed", "Cannot send daemon request")
+        })?;
+        ipc::read_frame(&mut stream)
+            .await
+            .map_err(|error| match error.downcast::<io::Error>() {
+                Ok(source) if source.kind() != io::ErrorKind::UnexpectedEof => DaemonError {
+                    source: Some(source),
+                    ..DaemonError::new("daemon_communication_failed", "Cannot read daemon response")
+                },
+                _ => invalid_response(),
+            })
+            .map_err(Into::into)
     })
     .await
-    .context("Daemon communication timed out; an operation may still be running")?
+    .map_err(|_| {
+        DaemonError::new(
+            "daemon_timeout",
+            "Daemon communication timed out; an operation may still be running",
+        )
+    })?
 }
 
-fn status_is_ready(response: &Response) -> Result<()> {
-    if !response.ok {
-        bail!("Daemon rejected handshake; run eclipsectl daemon restart");
+fn invalid_response() -> DaemonError {
+    DaemonError::new("daemon_invalid_response", "Invalid daemon response")
+}
+
+async fn control_at(path: &Path, action: Action, timeout: Duration) -> Result<Option<Response>> {
+    let status = matches!(action, Action::Status);
+    let response = match exchange_at(path, action, timeout).await {
+        Ok(response) => response,
+        Err(error)
+            if error
+                .downcast_ref::<DaemonError>()
+                .is_some_and(|error| error.code() == "daemon_absent") =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    if response.ok == response.error.is_some() || response.ok != response.result.is_some() {
+        return Err(invalid_response().into());
     }
-    let value = response
-        .result
-        .as_ref()
-        .context("Invalid daemon handshake")?;
-    if value["protocol"] != ipc::VERSION || value["version"] != env!("CARGO_PKG_VERSION") {
-        bail!("Daemon version differs from this CLI; run eclipsectl daemon restart");
+    if let Some(error) = response.error {
+        if error.code == "protocol_mismatch" {
+            return Err(DaemonError::new(
+                "protocol_mismatch",
+                "CLI and daemon protocol versions differ",
+            )
+            .into());
+        }
+        return Err(if status {
+            DaemonError::new(
+                "daemon_status_rejected",
+                "Daemon rejected the status request",
+            )
+        } else {
+            DaemonError::new("daemon_stop_rejected", "Daemon refused to stop")
+        }
+        .into());
     }
-    Ok(())
+    let value = response.result.as_ref().ok_or_else(invalid_response)?;
+    if status {
+        let protocol = value["protocol"].as_u64().ok_or_else(invalid_response)?;
+        let version = value["version"].as_str().ok_or_else(invalid_response)?;
+        if value["running"] != true
+            || value["pid"]
+                .as_u64()
+                .filter(|pid| *pid > 0 && u32::try_from(*pid).is_ok())
+                .is_none()
+        {
+            return Err(invalid_response().into());
+        }
+        if protocol != u64::from(ipc::VERSION) || version != env!("CARGO_PKG_VERSION") {
+            return Err(DaemonError::new(
+                "protocol_mismatch",
+                "Daemon version differs from this CLI; restart the daemon",
+            )
+            .into());
+        }
+    } else if value["stopping"] != true {
+        return Err(invalid_response().into());
+    }
+    Ok(Some(response))
+}
+
+fn lock_contended(error: &io::Error) -> bool {
+    let contention = fs2::lock_contended_error();
+    match (error.raw_os_error(), contention.raw_os_error()) {
+        (Some(actual), Some(expected)) => actual == expected,
+        _ => error.kind() == io::ErrorKind::WouldBlock,
+    }
 }
 
 pub async fn ensure_at(path: &Path) -> Result<()> {
     prepare_runtime(path)?;
-    if let Ok(status) = exchange_at(path, Action::Status, Duration::from_secs(2)).await {
-        return status_is_ready(&status);
+    if control_at(path, Action::Status, Duration::from_secs(2))
+        .await?
+        .is_some()
+    {
+        return Ok(());
     }
     let lock = lock_file(&path.join("startup.lock"))?;
-    let contention = fs2::lock_contended_error();
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         match lock.try_lock_exclusive() {
             Ok(()) => break,
-            Err(e)
-                if match (e.raw_os_error(), contention.raw_os_error()) {
-                    (Some(actual), Some(expected)) => actual == expected,
-                    _ => e.kind() == std::io::ErrorKind::WouldBlock,
-                } =>
-            {
-                if let Ok(status) = exchange_at(path, Action::Status, Duration::from_secs(1)).await
+            Err(e) if lock_contended(&e) => {
+                if control_at(path, Action::Status, Duration::from_secs(1))
+                    .await?
+                    .is_some()
                 {
-                    return status_is_ready(&status);
+                    return Ok(());
                 }
                 if Instant::now() >= deadline {
                     bail!("Timed out waiting for daemon startup lock");
@@ -177,8 +332,11 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
-    if let Ok(status) = exchange_at(path, Action::Status, Duration::from_secs(2)).await {
-        return status_is_ready(&status);
+    if control_at(path, Action::Status, Duration::from_secs(2))
+        .await?
+        .is_some()
+    {
+        return Ok(());
     }
     // No credentials are passed in the process command line or daemon metadata.
     #[cfg(windows)]
@@ -207,8 +365,10 @@ pub async fn ensure_at(path: &Path) -> Result<()> {
         command.spawn().context("Cannot start eclipsectl daemon")?
     };
     loop {
-        if let Ok(status) = exchange_at(path, Action::Status, Duration::from_secs(1)).await {
-            status_is_ready(&status)?;
+        if control_at(path, Action::Status, Duration::from_secs(1))
+            .await?
+            .is_some()
+        {
             // Reap an exiting child without keeping the CLI alive for the daemon lifetime.
             let _ = child.try_wait();
             return Ok(());
@@ -236,39 +396,46 @@ pub async fn request(action: Action, timeout: Duration) -> Result<Response> {
 
 pub async fn status() -> Result<Response> {
     let path = runtime_dir()?;
-    match exchange_at(&path, Action::Status, Duration::from_secs(2)).await {
-        Ok(status) => Ok(status),
-        Err(_) => Ok(Response::success(json!({"running": false}))),
-    }
+    Ok(control_at(&path, Action::Status, Duration::from_secs(2))
+        .await?
+        .unwrap_or_else(|| Response::success(json!({"running": false}))))
 }
 
 pub async fn stop() -> Result<Response> {
     let path = runtime_dir()?;
-    if let Ok(reply) = exchange_at(&path, Action::Shutdown, Duration::from_secs(3)).await {
-        return Ok(reply);
-    }
-    Ok(Response::success(json!({"running":false})))
+    Ok(control_at(&path, Action::Shutdown, Duration::from_secs(3))
+        .await?
+        .unwrap_or_else(|| Response::success(json!({"running": false}))))
 }
 
 pub async fn restart() -> Result<Response> {
-    let _ = stop().await?;
     let path = runtime_dir()?;
+    control_at(&path, Action::Shutdown, Duration::from_secs(3)).await?;
     let deadline = Instant::now() + Duration::from_secs(15);
     // The daemon holds this lock until all active operations have drained.
     prepare_runtime(&path)?;
     loop {
         let lock = lock_file(&path.join("daemon.lock"))?;
-        if lock.try_lock_exclusive().is_ok() {
-            drop(lock);
-            break;
+        match lock.try_lock_exclusive() {
+            Ok(()) => break,
+            Err(error) if lock_contended(&error) => {}
+            Err(error) => return Err(error.into()),
         }
         if Instant::now() >= deadline {
-            bail!("Daemon is draining active operations; restart again after they finish");
+            return Err(DaemonError::new(
+                "daemon_drain_timeout",
+                "Daemon is draining active operations; restart again after they finish",
+            )
+            .into());
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     ensure_at(&path).await?;
-    status().await
+    control_at(&path, Action::Status, Duration::from_secs(2))
+        .await?
+        .ok_or_else(|| {
+            DaemonError::new("daemon_absent", "Daemon endpoint disappeared after startup").into()
+        })
 }
 
 struct Listener {
@@ -284,10 +451,13 @@ impl Listener {
     fn bind(path: &Path) -> Result<Self> {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
+            use std::os::unix::fs::{FileTypeExt, PermissionsExt};
             let socket = endpoint(path)?;
-            if socket.exists() {
-                fs::remove_file(&socket)?;
+            match fs::symlink_metadata(&socket) {
+                Ok(metadata) if metadata.file_type().is_socket() => fs::remove_file(&socket)?,
+                Ok(_) => bail!("Daemon endpoint exists and is not a socket"),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
             }
             let inner = tokio::net::UnixListener::bind(&socket)?;
             fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
@@ -412,6 +582,30 @@ async fn handle(
         notify.notify_one();
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permission_and_busy_errors_keep_their_native_cause() {
+        #[cfg(unix)]
+        let errors = [libc::EACCES, libc::EAGAIN];
+        #[cfg(windows)]
+        let errors = [
+            windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED as i32,
+            windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32,
+        ];
+        for (native, expected) in errors
+            .into_iter()
+            .zip(["daemon_permission_denied", "daemon_busy"])
+        {
+            let error = DaemonError::connect(io::Error::from_raw_os_error(native));
+            assert_eq!(error.code(), expected);
+            assert_eq!(error.source.unwrap().raw_os_error(), Some(native));
+        }
+    }
 }
 
 #[cfg(windows)]
