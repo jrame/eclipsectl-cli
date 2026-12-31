@@ -1,9 +1,10 @@
 [
   {
     "command": "debug processes",
-    "tool": "listProcesses",
+    "tool": "listLaunches",
     "server": "eclipse-debug",
-    "description": "List active run, debug and coverage processes.",
+    "description": "List running run, debug and coverage launches with their processes.",
+    "fixed": {"activeOnly": true},
     "args": []
   },
   {
@@ -18,13 +19,13 @@
   },
   {
     "command": "problems panel",
-    "tool": "problems",
+    "tool": "getProblems",
     "server": "eclipse",
-    "description": "Read Eclipse problem markers, optionally excluding unknown locations.",
+    "description": "List Eclipse problems of all open projects, optionally excluding unknown locations.",
     "args": [
-      {"key":"severity", "name":"severity", "kind":"string", "choices":["error","warning","all"], "help":"Severity filter (plugin default: error)"},
-      {"key":"maxResults", "name":"max", "kind":"integer", "wire":"string", "max":2147483647, "help":"Maximum problems (default: 10; plugin caps at 500)"},
-      {"key":"skipUnknownLocation", "name":"skip-unknown-location", "kind":"boolean", "help":"Skip markers without a valid file location or line (default: false)"}
+      {"key":"severity", "name":"severity", "kind":"string", "choices":["error","warning","info","all"], "help":"Severity to list; info includes the tasks (plugin default: error)"},
+      {"key":"maxResults", "name":"max", "kind":"integer", "max":2147483647, "help":"Maximum listed problems (plugin default: 50; plugin caps at 500)"},
+      {"key":"skipUnknownLocation", "name":"skip-unknown-location", "kind":"boolean", "help":"Skip problems without a line number (plugin default: false)"}
     ]
   },
   {
@@ -206,16 +207,9 @@
     "command": "code javadoc",
     "tool": "getJavaDoc",
     "server": "eclipse-ide",
-    "description": "Get JavaDoc for a fully qualified class name.",
+    "description": "Get the JavaDoc of a type and its members.",
     "args": [
-      {
-        "key": "fullyQualifiedName",
-        "name": "fqn",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Fully qualified class name (e.g. java.util.List)"
-      }
+      {"key":"fullyQualifiedName", "name":"fqn", "kind":"string", "positional":true, "required":true, "help":"Fully qualified class name (e.g. java.util.List)"}
     ]
   },
   {
@@ -236,165 +230,85 @@
   },
   {
     "command": "code hierarchy",
-    "tool": "getMethodCallHierarchy",
-    "server": "eclipse-ide",
-    "description": "Get method call hierarchy by class name and method.",
+    "tool": "getCallHierarchy",
+    "server": "eclipse",
+    "description": "Get the callers of a method over several levels and the methods it calls.",
     "args": [
-      {
-        "key": "fullyQualifiedClassName",
-        "name": "class",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Fully qualified class name (e.g. com.example.User)"
-      },
-      {
-        "key": "methodName",
-        "name": "method",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Method name"
-      },
-      {"key":"methodSignature", "name":"signature", "kind":"string", "help":"Comma-separated JDT parameter type signatures to select an overload"},
-      {"key":"maxDepth", "name":"max-depth", "kind":"integer", "max":2147483647, "help":"Hierarchy depth (default: 3; 0 also uses the default)"}
+      {"key":"fullyQualifiedClassName", "name":"class", "kind":"string", "positional":true, "required":true, "help":"Fully qualified class name (e.g. com.example.User)"},
+      {"key":"methodName", "name":"method", "kind":"string", "positional":true, "required":true, "help":"Method name"},
+      {"key":"methodSignature", "name":"signature", "kind":"string", "help":"Comma-separated parameter types selecting an overload, simple or qualified (e.g. 'String,int'; '()' for none); JDT type signatures are also accepted"},
+      {"key":"maxDepth", "name":"max-depth", "kind":"integer", "min":1, "max":10, "default":"3", "help":"Caller levels (1..10)"}
     ]
   },
   {
     "command": "build maven",
     "tool": "runMavenBuild",
     "server": "eclipse-ide",
-    "description": "Run Maven build with given goals.",
+    "description": "Run Maven goals and wait for the outcome.",
     "args": [
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Eclipse project name"
-      },
-      {
-        "key": "goals",
-        "name": "goals",
-        "kind": "strings",
-        "positional": true,
-        "required": true,
-        "wire": "space",
-        "help": "Maven goals and phases (e.g. clean install)"
-      },
+      {"key":"projectName", "name":"project", "kind":"string", "positional":true, "required":true, "help":"Eclipse project name"},
+      {"key":"goals", "name":"goals", "kind":"strings", "positional":true, "required":true, "wire":"space", "help":"Maven goals and phases (e.g. clean install)"},
       {"key":"profiles", "name":"profile", "kind":"strings", "wire":"csv", "help":"Maven profile; repeat to activate several profiles"},
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin Maven timeout (0: unlimited; advertised as seconds, currently implemented as minutes)"}
+      {"key":"timeout", "name":"timeout", "kind":"integer", "max":2147483647, "help":"Plugin deadline in seconds, including the wait for another Maven build (0: unlimited; omitted: global plugin tool timeout); the client budget is at least a positive value plus 10 seconds"}
     ]
   },
   {
     "command": "build errors",
-    "tool": "getCompilationErrors",
-    "server": "eclipse-ide",
-    "description": "Get compilation errors.",
+    "tool": "getProblems",
+    "server": "eclipse",
+    "description": "List compilation errors, with counts for every severity.",
     "args": [
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Only report problems of this project (default: all projects)"
-      },
-      {"key":"severity", "name":"severity", "kind":"string", "choices":["ERROR","WARNING","ALL"], "ignore_case":true, "help":"Severity filter, case-insensitive (plugin default: ALL)"},
-      {"key":"maxResults", "name":"max", "kind":"integer", "max":2147483647, "help":"Maximum returned problems (plugin default: 50)"}
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Only report problems of this project (default: all open projects)"},
+      {"key":"severity", "name":"severity", "kind":"string", "choices":["error","warning","info","all"], "ignore_case":true, "help":"Severity to list, case-insensitive; info includes the tasks (plugin default: error)"},
+      {"key":"maxResults", "name":"max", "kind":"integer", "max":2147483647, "help":"Maximum listed problems (plugin default: 50; plugin caps at 500)"}
     ]
   },
   {
     "command": "test all",
-    "tool": "runAllTests",
+    "tool": "runTests",
     "server": "eclipse-ide",
-    "description": "Run all JUnit tests in the workspace or a project.",
+    "description": "Run the JUnit and TestNG tests of the workspace or of a project.",
     "args": [
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"},
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"}
+      {"key":"timeout", "name":"timeout", "kind":"integer", "max":2147483647, "help":"Plugin wait for each test launch in seconds (default: 60; 0 also uses the default)"}
     ]
   },
   {
     "command": "test package",
-    "tool": "runPackageTests",
+    "tool": "runTests",
     "server": "eclipse-ide",
     "description": "Run the JUnit or TestNG tests of a package (framework auto-detected).",
     "args": [
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "positional": true,
-        "help": "Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"
-      },
-      {
-        "key": "packageName",
-        "name": "package",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Fully qualified package containing the tests"
-      },
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"},
+      {"key":"projectName", "name":"project", "kind":"string", "positional":true, "help":"Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"},
+      {"key":"packageName", "name":"package", "kind":"string", "positional":true, "required":true, "help":"Fully qualified package containing the tests; JUnit 5 also runs its subpackages"},
+      {"key":"timeout", "name":"timeout", "kind":"integer", "max":2147483647, "help":"Plugin wait for each test launch in seconds (default: 60; 0 also uses the default)"},
       {"key":"type", "name":"type", "kind":"string", "choices":["auto","junit4","junit5","testng"], "help":"Test framework (default: auto, detected from annotations and imports); TestNG runs add the classes and methods required by dependsOnGroups/dependsOnMethods"},
       {"key":"debug", "name":"debug", "kind":"flag", "help":"Launch in debug mode so breakpoints suspend the tests"}
     ]
   },
   {
     "command": "test class",
-    "tool": "runClassTests",
+    "tool": "runTests",
     "server": "eclipse-ide",
     "description": "Run JUnit or TestNG test classes; TestNG dependencies are added automatically.",
     "args": [
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "positional": true,
-        "help": "Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"
-      },
-      {
-        "key": "className",
-        "name": "class",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Test class name (simple or fully qualified); several comma-separated TestNG classes are run together"
-      },
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"},
+      {"key":"projectName", "name":"project", "kind":"string", "positional":true, "help":"Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"},
+      {"key":"className", "name":"class", "kind":"string", "positional":true, "required":true, "help":"Test class name (simple or fully qualified); several comma-separated TestNG classes are run together"},
+      {"key":"timeout", "name":"timeout", "kind":"integer", "max":2147483647, "help":"Plugin wait for each test launch in seconds (default: 60; 0 also uses the default)"},
       {"key":"type", "name":"type", "kind":"string", "choices":["auto","junit4","junit5","testng"], "help":"Test framework (default: auto, detected from annotations and imports); TestNG runs add the classes and methods required by dependsOnGroups/dependsOnMethods"},
       {"key":"debug", "name":"debug", "kind":"flag", "help":"Launch in debug mode so breakpoints suspend the tests"}
     ]
   },
   {
     "command": "test method",
-    "tool": "runTestMethod",
+    "tool": "runTests",
     "server": "eclipse-ide",
     "description": "Run one JUnit or TestNG test method; TestNG dependencies are added automatically.",
     "args": [
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "positional": true,
-        "help": "Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"
-      },
-      {
-        "key": "className",
-        "name": "class",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Test class name (simple or fully qualified)"
-      },
-      {
-        "key": "methodName",
-        "name": "method",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Test method name"
-      },
-      {"key":"timeout", "name":"timeout", "kind":"integer", "wire":"string", "max":2147483647, "help":"Plugin test wait in seconds (default: 60; 0 also uses the default)"},
+      {"key":"projectName", "name":"project", "kind":"string", "positional":true, "help":"Eclipse project (optional: searched across open Java projects; needed only when the name is ambiguous)"},
+      {"key":"className", "name":"class", "kind":"string", "positional":true, "required":true, "help":"Test class name (simple or fully qualified)"},
+      {"key":"methodName", "name":"method", "kind":"string", "positional":true, "required":true, "help":"Test method name; add the parameter types of an overloaded method, e.g. 'check(int)'"},
+      {"key":"timeout", "name":"timeout", "kind":"integer", "max":2147483647, "help":"Plugin wait for each test launch in seconds (default: 60; 0 also uses the default)"},
       {"key":"type", "name":"type", "kind":"string", "choices":["auto","junit4","junit5","testng"], "help":"Test framework (default: auto, detected from annotations and imports); TestNG runs add the classes and methods required by dependsOnGroups/dependsOnMethods"},
       {"key":"debug", "name":"debug", "kind":"flag", "help":"Launch in debug mode so breakpoints suspend the tests"}
     ]
@@ -495,13 +409,8 @@
     "server": "eclipse-ide",
     "description": "Get Eclipse console output.",
     "args": [
-      {
-        "key": "consoleName",
-        "name": "name",
-        "kind": "string",
-        "help": "Console name (default: the active console)"
-      },
-      {"key":"maxLines", "name":"max-lines", "kind":"integer", "wire":"string", "max":2147483647, "help":"Maximum recent lines (default: 100; 0 also uses the default)"},
+      {"key":"consoleName", "name":"name", "kind":"string", "help":"Text contained in the console names; no match is an error (default: the most recent console)"},
+      {"key":"maxLines", "name":"max-lines", "kind":"integer", "max":2147483647, "help":"Maximum recent lines per console (default: 100; 0 also uses the default)"},
       {"key":"includeAllConsoles", "name":"include-all-consoles", "kind":"boolean", "help":"Include all consoles (plugin default: false)"}
     ]
   },
@@ -531,48 +440,23 @@
   },
   {
     "command": "search text",
-    "tool": "fileSearch",
+    "tool": "searchText",
     "server": "eclipse-ide",
-    "description": "Search for text in workspace files.",
+    "description": "Search the lines of workspace files for a text (stops after 1000 matching lines).",
     "args": [
-      {
-        "key": "containingText",
-        "name": "pattern",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Text to search for"
-      },
-      {
-        "key": "fileNamePatterns",
-        "name": "pattern-file",
-        "kind": "strings",
-        "wire": "csv",
-        "help": "File name glob (e.g. '*.java'); repeat for several patterns"
-      }
+      {"key":"text", "name":"pattern", "kind":"string", "positional":true, "required":true, "help":"Text to search for"},
+      {"key":"fileNamePatterns", "name":"pattern-file", "kind":"strings", "wire":"csv", "help":"File name glob (e.g. '*.java'); repeat for several patterns"}
     ]
   },
   {
     "command": "search regex",
-    "tool": "fileSearchRegExp",
+    "tool": "searchText",
     "server": "eclipse-ide",
-    "description": "Search workspace files using regex.",
+    "description": "Search the lines of workspace files with a Java regular expression (stops after 1000 matching lines).",
+    "fixed": {"regex": true},
     "args": [
-      {
-        "key": "pattern",
-        "name": "pattern",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Regular expression to search for"
-      },
-      {
-        "key": "fileNamePatterns",
-        "name": "pattern-file",
-        "kind": "strings",
-        "wire": "csv",
-        "help": "File name glob (e.g. '*.java'); repeat for several patterns"
-      }
+      {"key":"text", "name":"pattern", "kind":"string", "positional":true, "required":true, "help":"Java regular expression to search for"},
+      {"key":"fileNamePatterns", "name":"pattern-file", "kind":"strings", "wire":"csv", "help":"File name glob (e.g. '*.java'); repeat for several patterns"}
     ]
   },
   {
@@ -581,66 +465,31 @@
     "server": "eclipse-ide",
     "description": "Find workspace files matching glob patterns.",
     "args": [
-      {
-        "key": "fileNamePatterns",
-        "name": "pattern-file",
-        "kind": "strings",
-        "wire": "csv",
-        "help": "File name glob (e.g. '*.java'); repeat for several patterns"
-      },
-      {
-        "key": "maxResults",
-        "name": "max",
-        "kind": "string",
-        "default": "200",
-        "help": "Maximum returned files"
-      }
+      {"key":"fileNamePatterns", "name":"pattern-file", "kind":"strings", "wire":"csv", "help":"File name glob (e.g. '*.java'); repeat for several patterns"},
+      {"key":"maxResults", "name":"max", "kind":"integer", "default":"200", "help":"Maximum returned files (0: plugin default of 200)", "max":2147483647}
     ]
   },
   {
     "command": "search replace",
     "tool": "searchAndReplace",
     "server": "eclipse-ide",
-    "description": "Search and replace text across workspace files.",
+    "description": "Replace a text across workspace files; nothing is written if any matched file is refused.",
     "args": [
-      {
-        "key": "containingText",
-        "name": "text",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Text to search for"
-      },
-      {
-        "key": "replacementText",
-        "name": "replacement",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Replacement text"
-      },
-      {
-        "key": "fileNamePatterns",
-        "name": "pattern-file",
-        "kind": "csv",
-        "help": "File name glob (e.g. '*.java'); repeat or separate with commas"
-      }
+      {"key":"containingText", "name":"text", "kind":"string", "positional":true, "required":true, "help":"Text to search for"},
+      {"key":"replacementText", "name":"replacement", "kind":"string", "positional":true, "required":true, "help":"Replacement text"},
+      {"key":"fileNamePatterns", "name":"pattern-file", "kind":"csv", "help":"File name glob (e.g. '*.java'); repeat or separate with commas"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Only replace in this project (default: all open projects)"},
+      {"key":"preview", "name":"preview", "kind":"boolean", "help":"Write nothing; return the diff and a one-use preview ID valid for 15 minutes (plugin default: false)"},
+      {"key":"previewId", "name":"preview-id", "kind":"string", "help":"Apply exactly this preview; repeat the text, replacement, --pattern-file and --project of the preview call"}
     ]
   },
   {
     "command": "search type",
-    "tool": "open_type",
+    "tool": "findType",
     "server": "eclipse",
-    "description": "Search for a type by name using Eclipse's Open Type search.",
+    "description": "Find workspace and library types by name (at most 500).",
     "args": [
-      {
-        "key": "name",
-        "name": "name",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Type name prefix or pattern (*, ? or CamelCase)"
-      }
+      {"key":"name", "name":"name", "kind":"string", "positional":true, "required":true, "help":"Part of the simple name (case-sensitive), CamelCase abbreviation (e.g. NPE), or pattern with * and ?"}
     ]
   },
   {
@@ -649,41 +498,11 @@
     "server": "eclipse",
     "description": "Find all references to a Java element.",
     "args": [
-      {
-        "key": "elementType",
-        "name": "element-type",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Element kind: type, method, field, package or constructor"
-      },
-      {
-        "key": "elementName",
-        "name": "element-name",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Fully qualified type name, or simple/qualified method or field name"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Limit the search to this project"
-      },
-      {
-        "key": "scope",
-        "name": "scope",
-        "kind": "string",
-        "default": "workspace",
-        "help": "Search scope: workspace or project (with --project)"
-      },
-      {
-        "key": "includeSubtypes",
-        "name": "include-subtypes",
-        "kind": "flag",
-        "help": "For type searches, include references to subtypes"
-      }
+      {"key":"elementType", "name":"element-type", "kind":"string", "positional":true, "required":true, "help":"Element kind: type (also class, interface, enum), method, field, package or constructor"},
+      {"key":"elementName", "name":"element-name", "kind":"string", "positional":true, "required":true, "help":"Fully qualified type name, or method/field name; a qualified name is exact (e.g. com.example.User.getName), and parameter types select one overload: 'com.example.User.setName(String)'"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Only search this project, unless --scope workspace is given"},
+      {"key":"scope", "name":"scope", "kind":"string", "help":"Search scope (plugin default: project with --project, otherwise workspace)", "choices":["workspace","project"], "ignore_case":true},
+      {"key":"includeSubtypes", "name":"include-subtypes", "kind":"flag", "help":"For type searches, include references to subtypes"}
     ]
   },
   {
@@ -704,32 +523,14 @@
   },
   {
     "command": "search call-hierarchy",
-    "tool": "call_hierarchy",
+    "tool": "getCallHierarchy",
     "server": "eclipse",
-    "description": "Get call hierarchy for a method (callers and callees).",
+    "description": "Get the callers of a method and the methods it calls.",
     "args": [
-      {
-        "key": "fullyQualifiedClassName",
-        "name": "class",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Fully qualified class name (e.g. com.example.User)"
-      },
-      {
-        "key": "methodName",
-        "name": "method",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Method name"
-      },
-      {
-        "key": "methodSignature",
-        "name": "signature",
-        "kind": "string",
-        "help": "Comma-separated JDT parameter type signatures to select an overload"
-      }
+      {"key":"fullyQualifiedClassName", "name":"class", "kind":"string", "positional":true, "required":true, "help":"Fully qualified class name (e.g. com.example.User)"},
+      {"key":"methodName", "name":"method", "kind":"string", "positional":true, "required":true, "help":"Method name"},
+      {"key":"methodSignature", "name":"signature", "kind":"string", "help":"Comma-separated parameter types selecting an overload, simple or qualified (e.g. 'String,int'; '()' for none); JDT type signatures are also accepted"},
+      {"key":"maxDepth", "name":"max-depth", "kind":"integer", "min":1, "max":10, "help":"Caller levels (1..10; plugin default: 1, the direct callers)"}
     ]
   },
   {
@@ -756,37 +557,15 @@
   },
   {
     "command": "problems list",
-    "tool": "getCompilationErrors",
-    "server": "eclipse-ide",
-    "description": "Get compilation errors.",
+    "tool": "getProblems",
+    "server": "eclipse",
+    "description": "List the problems of a file, a project or all open projects, with counts for every severity.",
     "args": [
-      {
-        "key": "severity",
-        "name": "severity",
-        "kind": "string",
-        "default": "ERROR",
-        "ignore_case": true,
-        "choices": [
-          "ERROR",
-          "WARNING",
-          "ALL"
-        ],
-        "help": "Severity filter, case-insensitive"
-      },
-      {
-        "key": "maxResults",
-        "name": "max",
-        "kind": "integer",
-        "default": "10",
-        "max": 2147483647,
-        "help": "Maximum returned problems (0: plugin default of 50)"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Only report problems of this project (default: all projects)"
-      }
+      {"key":"severity", "name":"severity", "kind":"string", "default":"error", "ignore_case":true, "choices":["error","warning","info","all"], "help":"Severity to list, case-insensitive (info includes the tasks)"},
+      {"key":"maxResults", "name":"max", "kind":"integer", "default":"10", "max":2147483647, "help":"Maximum listed problems (0: plugin default of 50; plugin caps at 500)"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Only report problems of this project (default: all open projects)"},
+      {"key":"filePath", "name":"file", "kind":"string", "path":"workspace", "help":"File or folder to check, relative to the project root, or /Project/path (default: whole project)"},
+      {"key":"skipUnknownLocation", "name":"skip-unknown-location", "kind":"boolean", "help":"Skip problems without a line number (plugin default: false)"}
     ]
   },
   {
@@ -795,33 +574,10 @@
     "server": "eclipse",
     "description": "Get available Quick Fixes for problems in a file.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      },
-      {
-        "key": "lineNumber",
-        "name": "line",
-        "kind": "string", "min": 1, "max": 2147483647,
-        "help": "Only problems on this 1-based line"
-      },
-      {
-        "key": "problemId",
-        "name": "problem-id",
-        "kind": "string",
-        "help": "Only this problem ID"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"},
+      {"key":"lineNumber", "name":"line", "kind":"integer", "min":1, "max":2147483647, "help":"Only problems on this 1-based line"},
+      {"key":"problemId", "name":"problem-id", "kind":"string", "help":"Only this problem (marker) ID, as shown in the output"}
     ]
   },
   {
@@ -830,60 +586,22 @@
     "server": "eclipse",
     "description": "Apply a Quick Fix to resolve a problem.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "lineNumber",
-        "name": "line",
-        "kind": "integer", "min": 1, "max": 2147483647,
-        "positional": true,
-        "required": true,
-        "help": "1-based line of the problem"
-      },
-      {
-        "key": "fixIndex",
-        "name": "index",
-        "kind": "integer", "min": 1, "max": 2147483647,
-        "positional": true,
-        "required": true,
-        "help": "1-based Quick Fix index from problems quickfixes"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"lineNumber", "name":"line", "kind":"integer", "min":1, "max":2147483647, "positional":true, "required":true, "help":"1-based line of the problem"},
+      {"key":"fixIndex", "name":"index", "kind":"integer", "min":1, "max":2147483647, "positional":true, "required":true, "help":"1-based Quick Fix index for that line, from problems quickfixes"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"}
     ]
   },
   {
     "command": "problems markers",
-    "tool": "getMarkers",
+    "tool": "getProblems",
     "server": "eclipse",
-    "description": "Get all markers (errors, warnings, infos) for a file.",
+    "description": "List all the problems and tasks of a file or folder.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File or folder relative to the project root, or /Project/path"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"},
+      {"key":"severity", "name":"severity", "kind":"string", "default":"all", "ignore_case":true, "choices":["error","warning","info","all"], "help":"Severity to list, case-insensitive (info includes the tasks)"},
+      {"key":"maxResults", "name":"max", "kind":"integer", "default":"500", "max":2147483647, "help":"Maximum listed problems (0: plugin default of 50; plugin caps at 500)"}
     ]
   },
   {
@@ -943,64 +661,24 @@
   },
   {
     "command": "refactor rename-type",
-    "tool": "refactorRenameJavaType",
+    "tool": "refactorRenameType",
     "server": "eclipse-refactor",
     "description": "Rename a Java class/interface/enum with all references.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "Java file declaring the type"
-      },
-      {
-        "key": "newTypeName",
-        "name": "name",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "New type name"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"Java file declaring the type"},
+      {"key":"newTypeName", "name":"name", "kind":"string", "positional":true, "required":true, "help":"New type name"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"}
     ]
   },
   {
     "command": "refactor move-type",
-    "tool": "refactorMoveJavaType",
+    "tool": "refactorMoveType",
     "server": "eclipse-refactor",
     "description": "Move a Java class/interface/enum to a different package.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "Java file declaring the type"
-      },
-      {
-        "key": "targetPackage",
-        "name": "package",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Destination package"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"Java file declaring the type"},
+      {"key":"targetPackage", "name":"package", "kind":"string", "positional":true, "required":true, "help":"Destination package"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"}
     ]
   },
   {
@@ -1811,24 +1489,12 @@
   },
   {
     "command": "source organize-package",
-    "tool": "organizeImportsInPackage",
+    "tool": "organizeImports",
     "server": "eclipse-source",
     "description": "Organize imports in all files in a package.",
     "args": [
-      {
-        "key": "packageName",
-        "name": "package",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Package whose files are organized"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      }
+      {"key":"packageName", "name":"package", "kind":"string", "positional":true, "required":true, "help":"Package whose files are organized, without its subpackages"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"}
     ]
   },
   {
@@ -1864,101 +1530,38 @@
     "command": "java read",
     "tool": "readJava",
     "server": "eclipse-source",
-    "description": "Read Java class structure (fields, methods, constructors, inner types).",
+    "description": "Read a Java file: version, imports, structure with line ranges and numbered source.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      },
-      {
-        "key": "className",
-        "name": "class",
-        "kind": "string",
-        "help": "Class name within the file (optional when the file has one class)"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"},
+      {"key":"className", "name":"class", "kind":"string", "help":"Only show this type: simple, dotted (Outer.Inner) or fully qualified name (default: every type)"},
+      {"key":"mode", "name":"mode", "kind":"string", "choices":["full","outline"], "help":"outline omits the source: enough before java write/remove, not java remove-lines (plugin default: full)"}
     ]
   },
   {
     "command": "java write",
     "tool": "writeJava",
     "server": "eclipse-source",
-    "description": "Write a code member (method, field, constructor, inner class) into a Java class.",
+    "description": "Write Java members into a class: replace matching declarations or add new ones.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      },
-      {
-        "key": "className",
-        "name": "class",
-        "kind": "string",
-        "help": "Class name within the file (optional when the file has one class)"
-      },
-      {
-        "key": "newSource",
-        "name": "source",
-        "kind": "string",
-        "stdin": true,
-        "help": "Complete member source (method, field, constructor or inner type); reads UTF-8 stdin when omitted"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"},
+      {"key":"className", "name":"class", "kind":"string", "help":"Class name within the file (optional when the file has one class)"},
+      {"key":"newSource", "name":"source", "kind":"string", "stdin":true, "help":"Complete member source (method, field, constructor or inner type); reads UTF-8 stdin when omitted"},
+      {"key":"expectedVersion", "name":"expected-version", "kind":"string", "help":"Version token from java read or a previous write; refuse any other file version, without needing a prior read in this session"}
     ]
   },
   {
     "command": "java remove",
     "tool": "removeJava",
     "server": "eclipse-source",
-    "description": "Remove named members from a Java class.",
+    "description": "Remove members from a Java class; unknown or ambiguous names refuse the whole call.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      },
-      {
-        "key": "className",
-        "name": "class",
-        "kind": "string",
-        "help": "Class name within the file (optional when the file has one class)"
-      },
-      {
-        "key": "members",
-        "name": "members",
-        "kind": "string",
-        "stdin": true,
-        "help": "Comma-separated member names (fields, methods or inner types); reads UTF-8 stdin when omitted"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"},
+      {"key":"className", "name":"class", "kind":"string", "help":"Class name within the file (optional when the file has one class)"},
+      {"key":"members", "name":"members", "kind":"string", "stdin":true, "help":"Comma-separated member names or signatures, e.g. 'myField,save(int, String)'; an overloaded name needs its parameter types; reads UTF-8 stdin when omitted"},
+      {"key":"expectedVersion", "name":"expected-version", "kind":"string", "help":"Version token from java read or a previous write; refuse any other file version, without needing a prior read in this session"}
     ]
   },
   {
@@ -1967,29 +1570,10 @@
     "server": "eclipse-source",
     "description": "Remove line ranges from a Java file.",
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "lines",
-        "name": "lines",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "1-based line ranges to remove (e.g. 1-5,65,100-105)"
-      },
-      {
-        "key": "projectName",
-        "name": "project",
-        "kind": "string",
-        "help": "Eclipse project name (optional when the path is unique or starts with /Project/)"
-      }
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"lines", "name":"lines", "kind":"string", "positional":true, "required":true, "help":"1-based inclusive line ranges to remove (e.g. 1-5,65,100-105); ranges past the end of the file are refused"},
+      {"key":"projectName", "name":"project", "kind":"string", "help":"Eclipse project name (optional when the path is unique or starts with /Project/)"},
+      {"key":"expectedVersion", "name":"expected-version", "kind":"string", "help":"Version token from java read or a previous write; refuse any other file version, without needing a prior read in this session"}
     ]
   },
   {
@@ -2015,22 +1599,13 @@
   },
   {
     "command": "run",
-    "tool": "run",
-    "server": "eclipse",
+    "tool": "runLaunchConfiguration",
+    "server": "eclipse-debug",
     "description": "Run an Eclipse launch configuration.",
+    "fixed": {"mode": "run"},
     "args": [
-      {
-        "key": "configuration",
-        "name": "configuration",
-        "kind": "string",
-        "help": "Launch configuration name (omitted: list configuration names)"
-      },
-      {
-        "key": "waitForCompletion",
-        "name": "wait",
-        "kind": "flag",
-        "help": "Wait for the launch to terminate and report final results"
-      }
+      {"key":"configName", "name":"configuration", "kind":"string", "help":"Launch configuration name: exact, case-insensitive, then unique partial match (omitted: list the configurations)", "required":true, "fallback":"launch list"},
+      {"key":"waitForCompletion", "name":"wait", "kind":"flag", "help":"Wait for the launch to terminate (at most 120 seconds, then an error while it keeps running) and report final results"}
     ]
   },
   {
@@ -2128,53 +1703,25 @@
   },
   {
     "command": "debug breakpoint enable",
-    "tool": "enableBreakpoint",
+    "tool": "setBreakpointEnabled",
     "server": "eclipse-debug",
     "description": "Enable a breakpoint.",
+    "fixed": {"enabled": true},
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "lineNumber",
-        "name": "line",
-        "kind": "integer", "min": 1, "max": 2147483647,
-        "positional": true,
-        "required": true,
-        "help": "1-based line number"
-      },
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"lineNumber", "name":"line", "kind":"integer", "min":1, "max":2147483647, "positional":true, "required":true, "help":"1-based line number"},
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
   },
   {
     "command": "debug breakpoint disable",
-    "tool": "disableBreakpoint",
+    "tool": "setBreakpointEnabled",
     "server": "eclipse-debug",
-    "description": "Disable a breakpoint.",
+    "description": "Disable a breakpoint without removing it.",
+    "fixed": {"enabled": false},
     "args": [
-      {
-        "key": "filePath",
-        "name": "file",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "path": "workspace",
-        "help": "File path relative to the project root, or /Project/path"
-      },
-      {
-        "key": "lineNumber",
-        "name": "line",
-        "kind": "integer", "min": 1, "max": 2147483647,
-        "positional": true,
-        "required": true,
-        "help": "1-based line number"
-      },
+      {"key":"filePath", "name":"file", "kind":"string", "positional":true, "required":true, "path":"workspace", "help":"File path relative to the project root, or /Project/path"},
+      {"key":"lineNumber", "name":"line", "kind":"integer", "min":1, "max":2147483647, "positional":true, "required":true, "help":"1-based line number"},
       {"key":"projectName", "name":"project", "kind":"string", "help":"Optional project name"}
     ]
   },
@@ -2213,31 +1760,20 @@
   },
   {
     "command": "debug run",
-    "tool": "runDebug",
+    "tool": "runLaunchConfiguration",
     "server": "eclipse-debug",
     "description": "Launch a debug configuration.",
+    "fixed": {"mode": "debug"},
     "args": [
-      {
-        "key": "configName",
-        "name": "configuration",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Launch configuration name"
-      },
-      {
-        "key": "waitForCompletion",
-        "name": "wait",
-        "kind": "flag",
-        "help": "Wait for the launch to terminate and report final results"
-      }
+      {"key":"configName", "name":"configuration", "kind":"string", "positional":true, "required":true, "help":"Launch configuration name: exact, case-insensitive, then unique partial match"},
+      {"key":"waitForCompletion", "name":"wait", "kind":"flag", "help":"Wait for the launch to terminate (at most 120 seconds, then an error while it keeps running) and report final results"}
     ]
   },
   {
     "command": "launch list",
-    "tool": "listRunConfigurations",
+    "tool": "listLaunchConfigurations",
     "server": "eclipse-debug",
-    "description": "List available launch configurations.",
+    "description": "List launch configurations with their type and supported modes.",
     "args": []
   },
   {
@@ -2246,14 +1782,8 @@
     "server": "eclipse-debug",
     "description": "List recent Eclipse launch executions with IDs and states.",
     "args": [
-      {
-        "key": "limit",
-        "name": "limit",
-        "kind": "integer",
-        "min": 1,
-        "max": 2147483647,
-        "help": "Maximum executions to list"
-      }
+      {"key":"limit", "name":"limit", "kind":"integer", "min":1, "max":2147483647, "help":"Maximum executions to list"},
+      {"key":"activeOnly", "name":"active-only", "kind":"flag", "help":"List only the launches that are still running"}
     ]
   },
   {
@@ -2425,23 +1955,26 @@
   },
   {
     "command": "debug step-into",
-    "tool": "stepInto",
+    "tool": "step",
     "server": "eclipse-debug",
     "description": "Step into the next method call.",
+    "fixed": {"kind": "into"},
     "args": []
   },
   {
     "command": "debug step-over",
-    "tool": "stepOver",
+    "tool": "step",
     "server": "eclipse-debug",
     "description": "Step over the current line.",
+    "fixed": {"kind": "over"},
     "args": []
   },
   {
     "command": "debug step-return",
-    "tool": "stepReturn",
+    "tool": "step",
     "server": "eclipse-debug",
     "description": "Step out of the current method.",
+    "fixed": {"kind": "return"},
     "args": []
   },
   {
@@ -2506,22 +2039,10 @@
     "command": "debug eval",
     "tool": "evaluateExpression",
     "server": "eclipse-debug",
-    "description": "Evaluate an expression in the debug context.",
+    "description": "Evaluate a Java expression in a frame of the suspended session; it runs in the program and may change its state.",
     "args": [
-      {
-        "key": "expression",
-        "name": "expression",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Java expression evaluated in the selected frame"
-      },
-      {
-        "key": "stackFrameIndex",
-        "name": "frame",
-        "kind": "integer", "max": 2147483647,
-        "help": "Stack frame index (0: top frame)"
-      }
+      {"key":"expression", "name":"expression", "kind":"string", "positional":true, "required":true, "help":"Java expression evaluated in the selected frame"},
+      {"key":"stackFrameIndex", "name":"frame", "kind":"integer", "max":2147483647, "help":"Stack frame index (0: top frame)"}
     ]
   },
   {
@@ -2530,20 +2051,8 @@
     "server": "eclipse-coverage",
     "description": "Launch a configuration with code coverage.",
     "args": [
-      {
-        "key": "configName",
-        "name": "configuration",
-        "kind": "string",
-        "positional": true,
-        "required": true,
-        "help": "Launch configuration name"
-      },
-      {
-        "key": "waitForCompletion",
-        "name": "wait",
-        "kind": "flag",
-        "help": "Wait for the launch to terminate and report final results"
-      }
+      {"key":"configName", "name":"configuration", "kind":"string", "positional":true, "required":true, "help":"Launch configuration name"},
+      {"key":"waitForCompletion", "name":"wait", "kind":"flag", "help":"Wait for the launch to terminate (at most 120 seconds, then an error while it keeps running) and report final results"}
     ]
   },
   {

@@ -48,7 +48,7 @@ async fn live_read_only_smoke() {
             &config,
             &Call {
                 operation: "search text".into(),
-                arguments: json!({"containingText":"eclipsectl-rust-read-only-smoke-no-match","fileNamePatterns":["*.java","*.xml"]})
+                arguments: json!({"text":"eclipsectl-rust-read-only-smoke-no-match","fileNamePatterns":["*.java","*.xml"]})
                     .as_object()
                     .unwrap()
                     .clone(),

@@ -66,24 +66,13 @@ This test uses the same read-only comparison as `eclipsectl doctor --compatibili
 
 ### Plugin compatibility and upgrade
 
-The CLI expects the plugin's `runClassTests`, `runPackageTests` and
-`runTestMethod` tools to accept an optional `projectName`, an optional string
-`type` and an optional boolean `debug`. Test and launch history also require
-`listTestSessions`, `getTestSession`, `getLaunchConsoleOutput`,
-`listLaunches` and `getLaunchStatus`. Check the running plugin with
-`eclipsectl doctor --compatibility --json`.
-
-On an older plugin that requires `projectName` and lacks `type` or `debug`,
-pass the project as the first positional and omit both flags for supported JUnit
-tests. Use the Eclipse TestNG launch or debugger UI for the missing launch modes.
-Use Eclipse's JUnit, Debug and Console views for unavailable test sessions and
-per-launch status or logs. `launch list` shows saved configurations.
-
-```powershell
-eclipsectl test class MyProject com.example.MainTest
-eclipsectl test package MyProject com.example
-eclipsectl test method MyProject com.example.MainTest testMain
-```
+The CLI expects the plugin's 90-tool catalogue: commit `95bce78` or later, after
+plugin 1.0.4. That commit merged and renamed tools (`runTests`, `getProblems`,
+`runLaunchConfiguration`, `searchText`, `step`...), so the affected commands fail on
+plugin 1.0.4 and earlier, and commands of CLI 0.2.x fail on the new plugin. Upgrade
+both together. Check the running plugin with
+`eclipsectl doctor --compatibility --json`: a plugin that is too old reports
+`missing_tool` issues.
 
 Build and validate the upgrade in a disposable checkout of
 `eclipsectl-mcp-plugin`. The current Tycho target uses Eclipse 2025-09,
@@ -125,6 +114,9 @@ restart with `-clean` before installing through p2. Rerun the same diagnostic
 and live tests using that instance's configured URL and token.
 
 #### Recorded comparison
+
+These results predate the 90-tool catalogue. The bindings to commit `95bce78` were
+checked against its generated contract and mock servers only, not a running Eclipse.
 
 | Environment | Result |
 | --- | --- |

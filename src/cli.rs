@@ -32,7 +32,7 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
     }
     for spec in &op.args {
         let mut arg = Arg::new(spec.name.clone())
-            .required(spec.required && !(shifted && spec.positional))
+            .required(spec.required && spec.fallback.is_none() && !(shifted && spec.positional))
             .help(if spec.help.is_empty() {
                 spec.key.clone()
             } else {
@@ -60,7 +60,7 @@ fn add_args(mut cmd: Command, op: &Operation) -> Command {
                 .value_parser(PossibleValuesParser::new(["true", "false"]));
         } else if spec.kind == ArgKind::Boolean {
             arg = arg.value_parser(PossibleValuesParser::new(["true", "false"]));
-        } else if spec.kind == ArgKind::Integer || spec.is_bounded_integer_string() {
+        } else if spec.kind == ArgKind::Integer {
             use clap::builder::TypedValueParser;
             let range = spec.integer_range();
             arg = arg.value_parser(clap::builder::StringValueParser::new().try_map(move |s| {
@@ -152,7 +152,9 @@ pub fn synopsis(op: &Operation) -> String {
             (false, ArgKind::Switch) if spec.required => format!("--{}", spec.name),
             (false, ArgKind::Switch) => format!("[--{}]", spec.name),
             (false, ArgKind::Flag) => format!("[--{}[=<true|false>]]", spec.name),
-            (false, _) if spec.required => format!("--{} {value}{more}", spec.name),
+            (false, _) if spec.required && spec.fallback.is_none() => {
+                format!("--{} {value}{more}", spec.name)
+            }
             (false, _) => format!("[--{} {value}]{more}", spec.name),
         });
     }

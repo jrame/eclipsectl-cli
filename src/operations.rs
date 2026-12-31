@@ -63,7 +63,6 @@ pub enum ArgKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Wire {
-    String,
     Space,
     Csv,
 }
@@ -85,6 +84,15 @@ impl ValueType {
             Self::Boolean => "boolean",
             Self::StringArray => "array",
             Self::StringMap => "object",
+        }
+    }
+
+    /// Type of a constant from `Operation::fixed` (strings and booleans only).
+    pub(crate) fn of_constant(value: &Value) -> Self {
+        if value.is_boolean() {
+            Self::Boolean
+        } else {
+            Self::String
         }
     }
 
@@ -111,6 +119,9 @@ pub struct Operation {
     pub server: Server,
     pub description: String,
     pub args: Vec<Argument>,
+    /// Constant tool arguments that distinguish commands sharing one plugin tool.
+    #[serde(default)]
+    pub fixed: Map<String, Value>,
     #[serde(default)]
     pub wait_for: Option<WaitCondition>,
 }
@@ -140,6 +151,8 @@ pub struct Argument {
     pub local: bool,
     pub min: Option<u64>,
     pub max: Option<u64>,
+    /// Command run instead when this required option is omitted on the command line.
+    pub fallback: Option<String>,
 }
 
 impl Argument {
@@ -165,10 +178,6 @@ impl Argument {
 
     pub(crate) fn always_sent_by_cli(&self) -> bool {
         self.required || self.stdin || self.default.is_some() || self.kind == ArgKind::Switch
-    }
-
-    pub fn is_bounded_integer_string(&self) -> bool {
-        self.kind == ArgKind::String && (self.min.is_some() || self.max.is_some())
     }
 
     pub fn integer_range(&self) -> RangeInclusive<u64> {
@@ -213,20 +222,19 @@ pub fn find(command: &str) -> Result<&'static Operation> {
 }
 
 impl Operation {
-    /// Allow buildProjects to return its timeout/cancellation report before the client expires.
+    /// Allow builds to return their timeout/cancellation report before the client expires.
     /// Queue and connection budgets remain independent of this per-invocation budget.
     pub fn operation_timeout(&self, arguments: &Map<String, Value>, configured: u64) -> u64 {
-        if self.server == Server::EclipseIde && self.tool == "buildProjects" {
-            configured.max(
-                arguments
-                    .get("timeoutSeconds")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(120)
-                    .saturating_add(10),
-            )
-        } else {
-            configured
-        }
+        let seconds = |key: &str| arguments.get(key).and_then(Value::as_u64);
+        let plugin_deadline = match (self.server, self.tool.as_str()) {
+            (Server::EclipseIde, "buildProjects") => Some(seconds("timeoutSeconds").unwrap_or(120)),
+            // Zero means unlimited: only the configured budget applies.
+            (Server::EclipseIde, "runMavenBuild") => seconds("timeout").filter(|value| *value > 0),
+            _ => None,
+        };
+        plugin_deadline.map_or(configured, |deadline| {
+            configured.max(deadline.saturating_add(10))
+        })
     }
 
     /// Total time the client waits for the daemon: queueing, initialization and execution.
@@ -264,22 +272,17 @@ impl Operation {
                 continue;
             }
             if let (Some(wire), Some(value)) = (&arg.wire, arguments.get(&arg.key)) {
-                let encoded = match wire {
-                    Wire::String if value.is_boolean() || value.is_number() => value.to_string(),
-                    Wire::Space | Wire::Csv => {
-                        let items: Vec<_> = value
-                            .as_array()
-                            .context("Expected an argument list")?
-                            .iter()
-                            .map(|v| v.as_str().context("Expected a string argument"))
-                            .collect::<Result<_>>()?;
-                        items.join(if *wire == Wire::Space { " " } else { "," })
-                    }
-                    _ => bail!("Invalid compiled wire encoding"),
-                };
+                let items: Vec<_> = value
+                    .as_array()
+                    .context("Expected an argument list")?
+                    .iter()
+                    .map(|v| v.as_str().context("Expected a string argument"))
+                    .collect::<Result<_>>()?;
+                let encoded = items.join(if *wire == Wire::Space { " " } else { "," });
                 output.insert(arg.key.clone(), Value::from(encoded));
             }
         }
+        output.extend(self.fixed.clone());
         Ok(output)
     }
 
@@ -351,6 +354,12 @@ impl Operation {
                     .map(|v| v.cloned().collect())
                     .unwrap_or_default(),
             };
+            if let (true, Some(fallback)) = (values.is_empty(), &arg.fallback) {
+                return Ok(Call {
+                    operation: fallback.clone(),
+                    arguments: Map::new(),
+                });
+            }
             let mut value = if values.is_empty() {
                 None
             } else {
@@ -441,15 +450,16 @@ impl Operation {
                 if !valid {
                     bail!("Invalid value type for {}", arg.name);
                 }
-                if arg.kind == ArgKind::Integer || arg.is_bounded_integer_string() {
-                    let number = v.as_u64().or_else(|| v.as_str()?.parse().ok());
-                    if !number.is_some_and(|number| arg.integer_range().contains(&number)) {
-                        bail!(
-                            "Expected an integer in {:?} for {}",
-                            arg.integer_range(),
-                            arg.name
-                        );
-                    }
+                if arg.kind == ArgKind::Integer
+                    && !v
+                        .as_u64()
+                        .is_some_and(|number| arg.integer_range().contains(&number))
+                {
+                    bail!(
+                        "Expected an integer in {:?} for {}",
+                        arg.integer_range(),
+                        arg.name
+                    );
                 }
                 if !arg.choices.is_empty()
                     && !arg.choices.iter().any(|s| Some(s.as_str()) == v.as_str())
@@ -597,6 +607,22 @@ mod tests {
             op.client_timeout(&config(), &args(json!({"timeoutSeconds": 500}))),
             Duration::from_secs(640 + 210)
         );
+    }
+
+    #[test]
+    fn client_timeout_covers_an_explicit_maven_deadline() {
+        let op = find("build maven").unwrap();
+        for (arguments, expected) in [
+            (json!({}), 640),
+            (json!({"timeout": 0}), 640),
+            (json!({"timeout": 100}), 640),
+            (json!({"timeout": 900}), 640 + 610),
+        ] {
+            assert_eq!(
+                op.client_timeout(&config(), &args(arguments)),
+                Duration::from_secs(expected)
+            );
+        }
     }
 
     #[test]

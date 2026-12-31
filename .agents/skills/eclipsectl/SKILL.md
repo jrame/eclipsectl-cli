@@ -60,14 +60,17 @@ eclipsectl search references type com.example.User --project MyApp
 eclipsectl search text TODO --pattern-file '*.java'
 eclipsectl search regex 'public\s+void\s+set\w+\(' --pattern-file '*.java'
 eclipsectl search hierarchy com.example.User
-eclipsectl search call-hierarchy com.example.UserService getUserById
+eclipsectl search call-hierarchy com.example.UserService getUserById --max-depth 2
+eclipsectl search references method 'com.example.User.setName(String)'  # Exact overload
 eclipsectl search implementations com.example.UserRepository --method findById
+eclipsectl search replace oldText newText --pattern-file '*.java' --project MyApp --preview true  # Then repeat with --preview-id <id>
 ```
 
 ### Problems and Quick Fixes
 
 ```sh
-eclipsectl problems list --severity ERROR --max 20 --project MyApp
+eclipsectl problems list --severity error --max 20 --project MyApp
+eclipsectl problems list --file src/Main.java --severity warning --project MyApp
 eclipsectl problems quickfixes src/Main.java --line 42 --project MyApp
 eclipsectl problems apply-fix src/Main.java 42 1 --project MyApp
 eclipsectl problems markers src/Main.java --project MyApp
@@ -79,7 +82,7 @@ Choose a quick-fix index from the current `quickfixes` response rather than assu
 
 ```sh
 eclipsectl build eclipse --project MyApp             # Compile saved Eclipse resources
-eclipsectl build maven MyApp clean test
+eclipsectl build maven MyApp clean test --timeout 900  # Waits for the outcome
 eclipsectl build errors --project MyApp
 eclipsectl test all --project MyApp
 eclipsectl test package com.example                  # Project optional: searched across the workspace
@@ -116,8 +119,10 @@ eclipsectl editor current
 eclipsectl editor selection
 eclipsectl editor open src/Main.java --project MyApp --line 12
 eclipsectl java read src/Main.java --project MyApp
+eclipsectl java read src/Main.java --project MyApp --mode outline  # Structure only
 eclipsectl java write src/Main.java --project MyApp --source 'public String hello() { return "hello"; }'
 eclipsectl java remove src/Main.java --project MyApp --members oldMethod
+eclipsectl java remove src/Main.java --project MyApp --members 'save(int, String)'  # Overloaded name
 ```
 
 `java write` also accepts redirected UTF-8 input. For multiline input in PowerShell:
@@ -209,7 +214,7 @@ eclipsectl build eclipse --project MyApp
 
 ```sh
 # List errors and available fixes for the affected line
-eclipsectl problems list --severity ERROR --max 20 --project MyApp
+eclipsectl problems list --severity error --max 20 --project MyApp
 eclipsectl problems quickfixes src/Main.java --line 42 --project MyApp
 
 # Read the file, then apply the chosen fix (index 1 is illustrative)
@@ -287,7 +292,7 @@ For Maven options beginning with a hyphen, use `--` before the goals: `eclipsect
 
 ```sh
 eclipsectl search call-hierarchy com.example.UserService getUserById
-eclipsectl search references method getUserById --project MyApp
+eclipsectl search references method com.example.UserService.getUserById --project MyApp
 eclipsectl search implementations com.example.UserService
 ```
 

@@ -77,15 +77,15 @@ async fn doctor_compatibility_compares_paginated_plugin_schemas_over_ipc() {
                 "inputSchema": {"type": "object", "properties": properties, "required": required}
             }));
     }
-    let test_package = catalogs
+    let run_tests = catalogs
         .get_mut("eclipse-ide")
         .unwrap()
         .iter_mut()
-        .find(|tool| tool["name"] == "runPackageTests")
+        .find(|tool| tool["name"] == "runTests")
         .unwrap();
-    test_package["inputSchema"]["properties"]["timeout"] =
-        json!({"anyOf":[{"type":"string"},{"type":"null"}]});
-    test_package["inputSchema"]["properties"]["extraOptional"] = json!({"type":"boolean"});
+    run_tests["inputSchema"]["properties"]["timeout"] =
+        json!({"anyOf":[{"type":"integer"},{"type":"null"}]});
+    run_tests["inputSchema"]["properties"]["extraOptional"] = json!({"type":"boolean"});
 
     #[derive(Clone)]
     struct Mock {
@@ -120,18 +120,24 @@ async fn doctor_compatibility_compares_paginated_plugin_schemas_over_ipc() {
                 if broken && server == "eclipse-ide" {
                     let schema = &mut tools
                         .iter_mut()
-                        .find(|tool| tool["name"] == "runPackageTests")
+                        .find(|tool| tool["name"] == "runTests")
                         .unwrap()["inputSchema"];
                     let properties = schema["properties"].as_object_mut().unwrap();
                     properties.remove("type");
                     properties.remove("debug");
                     properties.insert(
                         "timeout".into(),
-                        json!({"oneOf":[{"type":"integer"},{"type":"null"}]}),
+                        json!({"oneOf":[{"type":"string"},{"type":"null"}]}),
                     );
                     schema["required"] = json!(["projectName"]);
                 }
                 if broken && server == "eclipse-debug" {
+                    // `step` has no option: its constant must still be checked.
+                    let step = tools
+                        .iter_mut()
+                        .find(|tool| tool["name"] == "step")
+                        .unwrap();
+                    step["inputSchema"]["properties"] = json!({});
                     let schema = &mut tools
                         .iter_mut()
                         .find(|tool| tool["name"] == "getStackTrace")
@@ -279,7 +285,6 @@ async fn doctor_compatibility_compares_paginated_plugin_schemas_over_ipc() {
     let issues = command(ide, "test package")["issues"].as_array().unwrap();
     for (code, key) in [
         ("plugin_requires_parameter", "projectName"),
-        ("plugin_parameter_is_optional", "packageName"),
         ("missing_parameter", "type"),
         ("missing_parameter", "debug"),
         ("parameter_type_mismatch", "timeout"),
@@ -299,6 +304,9 @@ async fn doctor_compatibility_compares_paginated_plugin_schemas_over_ipc() {
         command(report("eclipse-debug"), "debug stacktrace")["status"],
         "indeterminate"
     );
+    let step = &command(report("eclipse-debug"), "debug step-into")["issues"];
+    assert_eq!(step[0]["code"], "missing_parameter");
+    assert_eq!(step[0]["parameter"], "kind");
     assert_eq!(report("eclipse-source")["status"], "unreachable");
     assert_eq!(report("eclipse-source")["complete"], false);
     let partial = report("eclipse-refactor");
@@ -321,7 +329,7 @@ async fn doctor_compatibility_compares_paginated_plugin_schemas_over_ipc() {
     assert_eq!(text.status.code(), Some(1));
     let text = String::from_utf8(text.stderr).unwrap();
     assert!(text.contains("eclipse-source: unreachable"));
-    assert!(text.contains("test package (runPackageTests): incompatible"));
+    assert!(text.contains("test package (runTests): incompatible"));
     assert!(text.contains("Listed 1 page(s)"));
     for output in [
         raw.as_str(),

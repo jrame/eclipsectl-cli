@@ -29,7 +29,7 @@ fn inventory_and_help_are_complete_and_unambiguous() {
             .map(|op| &op.tool)
             .collect::<HashSet<_>>()
             .len(),
-        103
+        90
     );
     assert_eq!(
         inventory
@@ -637,13 +637,8 @@ fn one_based_indices_are_checked_in_cli_and_ipc_arguments() {
         let mut valid = call(&argv).arguments;
         let op = operations::find(command).unwrap();
         let wire = op.wire_arguments(&valid).unwrap();
-        if command == "problems quickfixes" {
-            assert_eq!(wire[key], "1");
-            valid.insert(key.into(), json!("0"));
-        } else {
-            assert_eq!(wire[key], 1);
-            valid.insert(key.into(), json!(0));
-        }
+        assert_eq!(wire[key], 1);
+        valid.insert(key.into(), json!(0));
         assert!(op.wire_arguments(&valid).is_err(), "{command} {key}");
         argv[command.split_whitespace().count() + 1 + index] = "0";
         assert!(

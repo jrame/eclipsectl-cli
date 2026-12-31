@@ -134,7 +134,7 @@ async fn handler(
             if args["maxDepth"] == 7 && !state.debug_selection.lock().await.contains(&session_id) {
                 return Json(json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"Select a thread"}],"isError":true}})).into_response();
             }
-            if args["containingText"] == "held" {
+            if args["text"] == "held" {
                 let hold = state.hold.lock().await.clone().unwrap();
                 hold.acquire().await.unwrap().forget();
             }
@@ -148,7 +148,7 @@ async fn handler(
                 };
                 return Json(json!({"jsonrpc":"2.0","id":id,"result":result})).into_response();
             }
-            match args.get("containingText").and_then(Value::as_str) {
+            match args.get("text").and_then(Value::as_str) {
                 Some("expire") => return StatusCode::NOT_FOUND.into_response(),
                 Some("error") => {
                     json!({"content":[{"type":"text","text":"readJava required before writeJava"}],"isError":true})
@@ -184,7 +184,7 @@ fn call(operation: &str, args: Value) -> Call {
     }
 }
 fn search(text: &str) -> Call {
-    call("search text", json!({"containingText":text}))
+    call("search text", json!({"text":text}))
 }
 
 #[tokio::test]
@@ -209,9 +209,9 @@ async fn compilation_problems_send_integer_limits_to_the_plugin() {
         assert!(response.ok, "{response:?}");
         let calls = mock.state.calls.lock().await;
         let (server, tool, arguments) = calls.last().unwrap();
-        assert_eq!(server, "eclipse-ide");
-        assert_eq!(tool, "getCompilationErrors");
-        assert_eq!(arguments, &json!({"severity":"ERROR", "maxResults":10}));
+        assert_eq!(server, "eclipse");
+        assert_eq!(tool, "getProblems");
+        assert_eq!(arguments, &json!({"severity":"error", "maxResults":10}));
     }
     pool.close().await;
 }

@@ -354,9 +354,13 @@ fn compare(config: &Config, op: &Operation, tool: &Tool) -> Vec<Issue> {
         .filter(|arg| !arg.local)
         .map(|arg| (arg.key.as_str(), arg))
         .collect();
-    for (key, arg) in &args {
-        let expected = arg.wire_type();
-        let mut issue = match properties.and_then(|properties| properties.get(*key)) {
+    let sent = args.iter().map(|(key, arg)| (*key, arg.wire_type())).chain(
+        op.fixed
+            .iter()
+            .map(|(key, value)| (key.as_str(), ValueType::of_constant(value))),
+    );
+    for (key, expected) in sent {
+        let mut issue = match properties.and_then(|properties| properties.get(key)) {
             None if complex || invalid_properties => continue,
             None => Issue::new(Status::Incompatible, "missing_parameter", Some(key)),
             Some(property) => match schema_match(property, expected) {
@@ -375,7 +379,9 @@ fn compare(config: &Config, op: &Operation, tool: &Tool) -> Vec<Issue> {
 
     if let Some(required) = required {
         for key in required.iter().take(128) {
-            if !args.get(key).is_some_and(|arg| arg.always_sent_by_cli()) {
+            if !op.fixed.contains_key(*key)
+                && !args.get(key).is_some_and(|arg| arg.always_sent_by_cli())
+            {
                 let safe_key = config.redact(key);
                 let safe_key: String = safe_key
                     .chars()
@@ -395,17 +401,6 @@ fn compare(config: &Config, op: &Operation, tool: &Tool) -> Vec<Issue> {
                 "required_list_limit",
                 None,
             ));
-        }
-        if !complex {
-            for (key, arg) in args {
-                if (arg.required || arg.stdin) && !required.contains(key) {
-                    issues.push(Issue::new(
-                        Status::Incompatible,
-                        "plugin_parameter_is_optional",
-                        Some(key),
-                    ));
-                }
-            }
         }
     }
     issues

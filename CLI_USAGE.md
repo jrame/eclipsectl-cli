@@ -17,7 +17,8 @@ Required operands are positional. Optional context uses named options such as `-
 For option values beginning with a hyphen, use the equals form, for example `--vm-args=-Xmx1g` or `--args='--profile dev'`. Use `--` before positional Maven flags: `eclipsectl build maven example -- clean test -DskipTests`.
 
 ```sh
-eclipsectl problems list --severity WARNING --max 25
+eclipsectl problems list --severity warning --max 25
+eclipsectl problems list --file src/Main.java --project example --severity all
 eclipsectl refactor extract-method src/Main.java 10 20 extracted --project example --visibility private
 eclipsectl codegen getters-setters src/Main.java --project example --field name --getters true --setters false
 eclipsectl debug variables --frame 0
@@ -88,12 +89,13 @@ Compilation errors, cancellation and incomplete results are MCP errors (exit 1),
 with the complete MCP error result preserved in `error.details` under `--json`.
 
 `--timeout` is the plugin's deadline (1..3600 seconds), including scheduling wait;
-expiry requests build cancellation. For this command only, the client MCP budget
+expiry requests build cancellation. For this command, the client MCP budget
 is the greater of `--operation-timeout` (including its configured/environment value)
 and the plugin deadline plus 10 seconds, leaving time to receive the plugin's
 incomplete-result report. Without `--timeout`, this minimum is 130 seconds.
 Session queueing and connection retain their separate configured budgets; the IPC
-deadline includes the extended MCP budget. Other commands retain their timeouts.
+deadline includes the extended MCP budget. `build maven` applies the same rule to an
+explicit positive `--timeout`. Other commands retain their timeouts.
 `build wait` observes existing auto/manual builds and never starts a build.
 Requires a companion plugin exposing `buildProjects`.
 
@@ -163,7 +165,35 @@ public String hello() {
 '@ | eclipsectl java write src/Main.java --project example
 ```
 
-The plugin's read gate is preserved. Read a class before editing it as required by Eclipse. If the session is lost or expires, read again before retrying an edit.
+The plugin's read gate is preserved: read the current version of a file before editing it. A successful write moves the read to the new version, but line numbers may have shifted, so `java remove-lines` then needs a new `java read`. If a call fails without a result, read again before retrying an edit.
+
+`java read --mode outline` omits the source; it is enough before `java write` and `java remove`, not `java remove-lines`. When several clients share Eclipse, pass the version token printed by `java read` or by the previous write. The edit is then refused if the file has any other version:
+
+```sh
+eclipsectl java read src/Main.java --project example --mode outline
+eclipsectl java remove src/Main.java --members 'save(int, String)' --project example --expected-version <token>
+```
+
+An overloaded member name is refused: give its parameter types, as above.
+
+## Search and replace
+
+```sh
+eclipsectl search replace oldText newText --pattern-file '*.java' --project example --preview true
+eclipsectl search replace oldText newText --pattern-file '*.java' --project example --preview-id <preview-id>
+```
+
+`--preview true` writes nothing and returns the diff and a one-use ID valid for 15 minutes. Repeat the same text, replacement, patterns and project with `--preview-id` to write exactly that preview; it is refused if a previewed file changed. Without a preview the replacement is written directly. In both cases nothing is written if any matched file is unsaved, out of date or read-only.
+
+## References and call hierarchies
+
+```sh
+eclipsectl search references method 'com.example.User.setName(String)' --project example
+eclipsectl search references method com.example.User.getName --project example --scope workspace
+eclipsectl search call-hierarchy com.example.User setName --signature String --max-depth 3
+```
+
+A qualified name gives exact references; a simple name can also return homonyms. `--project` limits the search to that project unless `--scope workspace` is given. An overloaded method without `--signature` is an error that lists the overloads.
 
 ## Java refactorings
 
@@ -343,6 +373,10 @@ to disable inheritance. `launch show` masks values unless
 | `format` / `editor format` / `source format` | `source format` |
 | `remove lines` | `java remove-lines` |
 | `gate reset` | `java reset-read-gate` |
+| `problems list --severity ERROR` (0.2.x) | still accepted; the value sent is lowercase, and `all` now includes infos and tasks |
+| `build errors` listing warnings by default (0.2.x) | `build errors --severity all` |
+| `search references --project` searching the workspace (0.2.x) | add `--scope workspace` |
+| `code hierarchy --max-depth` above 10 or 0 (0.2.x) | 1..10 |
 | optional positional context | named options |
 | JSON configuration | `config migrate --from ... --to ...` |
 | MCP stdio server | removed; use the CLI |

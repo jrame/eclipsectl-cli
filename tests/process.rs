@@ -203,7 +203,7 @@ async fn explicit_argument_forms_reach_the_mock_plugin() {
         ),
         (
             vec!["problems", "quickfixes", "Main.java", "--line", "1"],
-            json!({"filePath":"Main.java","lineNumber":"1"}),
+            json!({"filePath":"Main.java","lineNumber":1}),
         ),
         (
             vec!["editor", "open", "/Projet/src/Élément.java"],
@@ -1001,7 +1001,7 @@ async fn run_wait_sends_a_boolean_and_waits_for_the_plugin_response() {
 
     let entered = Arc::new(Notify::new());
     let finish = Arc::new(Semaphore::new(0));
-    let app = Router::new().route("/mcp/eclipse", post({
+    let app = Router::new().route("/mcp/eclipse-debug", post({
         let entered = entered.clone();
         let finish = finish.clone();
         move |Json(request): Json<Value>| {
@@ -1013,8 +1013,9 @@ async fn run_wait_sends_a_boolean_and_waits_for_the_plugin_response() {
                     "notifications/initialized" => return StatusCode::ACCEPTED.into_response(),
                     "tools/call" => {
                         let args = &request["params"]["arguments"];
-                        if request["params"]["name"] != "run"
-                            || args["configuration"] != "FooTest"
+                        if request["params"]["name"] != "runLaunchConfiguration"
+                            || args["configName"] != "FooTest"
+                            || args["mode"] != "run"
                             || args["waitForCompletion"] != json!(true)
                         {
                             return Json(json!({"jsonrpc":"2.0","id":request["id"],"result":{"content":[{"type":"text","text":"argument type mismatch"}],"isError":true}})).into_response();
@@ -1088,8 +1089,7 @@ async fn run_and_debug_preserve_test_summaries_in_text_and_json_output() {
             "tools/call" => {
                 let args = &request["params"]["arguments"];
                 assert_eq!(args["waitForCompletion"], true);
-                let framework = args["configuration"].as_str()
-                    .or_else(|| args["configName"].as_str()).unwrap();
+                let framework = args["configName"].as_str().unwrap();
                 json!({"content":[{"type":"text","text":format!(
                     "Launch '{framework}' completed.\nTests ({framework}): run: 12, failed: 1, skipped: 2"
                 )}]})

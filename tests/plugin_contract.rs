@@ -29,9 +29,6 @@ struct Param {
 fn sample(arg: &Argument) -> Value {
     match arg.kind {
         ArgKind::Integer => json!(arg.min.unwrap_or(1)),
-        ArgKind::String if arg.is_bounded_integer_string() => {
-            json!(arg.min.unwrap_or(1).to_string())
-        }
         ArgKind::Boolean | ArgKind::Flag => json!(false),
         ArgKind::Switch => json!(true),
         ArgKind::Env => json!({"EXAMPLE":"value"}),
@@ -115,18 +112,27 @@ fn every_wire_argument_matches_the_java_backed_plugin_contract() {
                     "{} / {}",
                     op.command, param.name
                 );
+                // Several commands can share a tool: each parameter needs a binding in one of them.
                 assert!(
-                    op.args
+                    operations::inventory()
                         .iter()
-                        .any(|arg| !arg.local && arg.key == param.name),
+                        .filter(|other| other.server == op.server && other.tool == op.tool)
+                        .any(|other| other.fixed.contains_key(&param.name)
+                            || other
+                                .args
+                                .iter()
+                                .any(|arg| !arg.local && arg.key == param.name)),
                     "{}: plugin parameter {} has no CLI binding",
                     op.command,
                     param.name
                 );
                 if param.required {
-                    let spec = op.args.iter().find(|arg| arg.key == param.name).unwrap();
+                    let spec = op.args.iter().find(|arg| arg.key == param.name);
                     assert!(
-                        spec.required || spec.stdin || spec.default.is_some(),
+                        op.fixed.contains_key(&param.name)
+                            || spec.is_some_and(|spec| spec.required
+                                || spec.stdin
+                                || spec.default.is_some()),
                         "{}: CLI can omit plugin-required argument {}",
                         op.command,
                         param.name
@@ -138,6 +144,19 @@ fn every_wire_argument_matches_the_java_backed_plugin_contract() {
                         param.name
                     );
                 }
+            }
+            for (name, value) in &op.fixed {
+                assert_eq!(wire.get(name), Some(value), "{}", op.command);
+                assert!(
+                    value.is_string() || value.is_boolean(),
+                    "{}: the compatibility check only types string and boolean constants",
+                    op.command
+                );
+                assert!(
+                    op.args.iter().all(|arg| &arg.key != name),
+                    "{}: {name} is both fixed and an option",
+                    op.command
+                );
             }
             for arg in op.args.iter().filter(|arg| arg.local) {
                 assert!(!wire.contains_key(&arg.key));
