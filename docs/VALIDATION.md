@@ -66,8 +66,8 @@ This test uses the same read-only comparison as `eclipsectl doctor --compatibili
 
 ### Plugin compatibility and upgrade
 
-The CLI expects the plugin's 90-tool catalogue: commit `95bce78` or later, after
-plugin 1.0.4. That commit merged and renamed tools (`runTests`, `getProblems`,
+The CLI expects the plugin's 90-tool catalogue: plugin 2.0.0 or later
+(commit `95bce78`). That version merged and renamed tools (`runTests`, `getProblems`,
 `runLaunchConfiguration`, `searchText`, `step`...), so the affected commands fail on
 plugin 1.0.4 and earlier, and commands of CLI 0.2.x fail on the new plugin. Upgrade
 both together. Check the running plugin with

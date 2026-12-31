@@ -2,7 +2,7 @@
 
 The CLI binds all 90 tools in the generated `docs/mcp-tools/*.md` catalogue of
 `eclipsectl-mcp-plugin`, checked against commit
-`95bce78d84e52a68a3849a6bc123bc98a7b9b727` (after 1.0.4), which merged and renamed
+`95bce78d84e52a68a3849a6bc123bc98a7b9b727` (plugin 2.0.0), which merged and renamed
 tools. Plugin 1.0.4 and earlier lack the new names: use CLI 0.2.x with them.
 The tool identity snapshot in
 `tests/catalog_tools.txt` keeps the contract test independent of a neighbouring
